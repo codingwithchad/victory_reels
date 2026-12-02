@@ -10,53 +10,25 @@ A Django REST API backend for Victory Reels. This backend handles user onboardin
 - **api/views/**: API endpoints (views) for onboarding, registration, etc.
 - **api/serializers/**: Serializers for transforming model data into JSON responses.
 - **api/urls.py**: URLs for the API endpoints.
-- **Victory ReelsBackend/settings.py**: Project settings, including REST framework configuration.
+- **RepBattleBackend/settings.py**: Project settings, including REST framework configuration.
 
 ---
 
-## Setup Instructions
+## Setup
 
-1. **Clone the repository**
+See **[docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)** for the full local setup: Postgres and
+Redis in Docker, then Django, the Celery worker and the video processor in WSL.
 
-```bash
-git clone Victory Reels
-cd Victory ReelsBackend
-```
-
-2. Create a Virtual Environment
+The short version, from the repo root:
 
 ```bash
-python3 -m venv venv
-source venv/bin/activate
-or 
- .\venv\Scripts\Activate.ps1
-
-```
-
-3. **Install dependencies**
-
-```bash
- # Install common Python packages
+docker compose -f docker-compose.dev.yml up -d --wait
+cd backend
+python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-```
-
-4. **Run Migrations**
-
-- To create migration files (run this only after model changes):
-
-``` bash
-py manage.py makemigrations api
-py manage.py migrate
-```
-
-5. **Run the server**
-
-``` bash
-setx DJANGO_MEDIA_ROOT "E:\code\Victory Reels\Victory ReelsBackend\media"
-setx VIDEO_PROCESSOR_URL "http://127.0.0.1:8000/process/"
-
-py manage.py runserver 0.0.0.0:8000
-
+export DJANGO_DEBUG=True SECRET_KEY=dev-only-secret
+python manage.py migrate
+python manage.py runserver 0.0.0.0:8000
 ```
 
 ---
@@ -130,28 +102,21 @@ curl -X PUT http://${LOCAL_IP}:8000/api/onboarding/finalize/$SESSION_ID/ \
 
 6. Delete the test data
 
-``` bash
-sqlite3 db.sqlite3
-delete from api_onboardingprofile;
+Wipe the whole dev database and start fresh (from the repo root):
+
+```bash
+docker compose -f docker-compose.dev.yml down -v
+docker compose -f docker-compose.dev.yml up -d --wait
+cd backend && python manage.py migrate
 ```
 
-Look at the data in sqlite3
+Or look at the data with `psql` inside the container:
 
-  ```bash
-   sqlite3 db.sqlite3
-   > .tables
-api_challenge                     auth_group
-api_challengefeed                 auth_group_permissions
-api_challengeparticipant          auth_permission
-api_onboardingprofile             authtoken_token
-api_onboardingsession             django_admin_log
-api_userprofile                   django_content_type
-api_userprofile_groups            django_migrations
-api_userprofile_user_permissions  django_session
-
-SELECT * FROM api_onboardingprofile;
-delete from api_onboardingprofile;
-.quit
+```bash
+docker compose -f docker-compose.dev.yml exec db psql -U victoryreels victoryreels
+victoryreels=# \dt
+victoryreels=# SELECT * FROM api_onboardingprofile;
+victoryreels=# \q
 ```
 
 ## Generate a JWT

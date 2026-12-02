@@ -20,7 +20,7 @@ pip install -r requirements.txt
 export RAW_MEDIA_ROOT="/mnt/e/code/Victory Reels/Victory ReelsBackend/media"
 export PROCESSED_MEDIA_ROOT="/mnt/e/code/Victory Reels/Victory ReelsBackend/media/processed_videos"
 
-uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+uvicorn main:app --host 127.0.0.1 --port 8001 --reload   # Django expects it on 8001 in local dev
 
 ```
 
@@ -76,7 +76,7 @@ Response:
 TEST:
 
 ```bash
- curl -X POST http://127.0.0.1:8000/process/   -H "Content-Type: application/json"   -d '{"video_id":1,"challenge_id":3,"video_path":"/mnt/e/code/victoryreels/Victory ReelsBackend/media/victory_reels/pushup_test.mp4","filename":"pushup_test.mp4"}'
+ curl -X POST http://127.0.0.1:8001/process/   -H "Content-Type: application/json"   -d '{"video_id":1,"challenge_id":3,"video_path":"victory_reels/pushup_test.mp4","filename":"pushup_test.mp4"}'
 ```
 
 Response should look like this

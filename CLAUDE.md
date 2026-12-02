@@ -16,7 +16,8 @@ One repository, three components:
 | `video-processor/` | FastAPI + FFmpeg transcoding microservice |
 | `app/` | Flutter mobile client |
 
-Root: `docker-compose.yml` + `nginx/` (production stack), `.env.example`, `docs/`.
+Root: `docker-compose.yml` + `nginx/` (production stack), `docker-compose.dev.yml`
+(dev Postgres + Redis only), `.env.example`, `docs/`. Local setup: `docs/DEVELOPMENT.md`.
 Design context: `docs/REP_COUNTING_DECISION.md` (why counting is on-device),
 `docs/ROADMAP.md` (historical plan), `docs/DEPLOYMENT.md`.
 
@@ -54,7 +55,8 @@ Design context: `docs/REP_COUNTING_DECISION.md` (why counting is on-device),
 cd backend
 pip install -r requirements.txt
 python manage.py test api --settings=RepBattleBackend.settings_test   # SQLite, no services
-DJANGO_DEBUG=True SECRET_KEY=dev python manage.py runserver 0.0.0.0:8000  # needs Postgres
+docker compose -f ../docker-compose.dev.yml up -d --wait                # dev Postgres + Redis
+DJANGO_DEBUG=True SECRET_KEY=dev python manage.py runserver 0.0.0.0:8000
 ```
 
 ## Video processor

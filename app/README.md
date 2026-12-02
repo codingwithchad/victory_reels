@@ -10,7 +10,7 @@ Flutter client for Victory Reels (Android; iOS configured but not yet tested on 
 
 - Flutter SDK ≥ 3.5.3 / Dart ≥ 3.5.3
 - Android Studio or VS Code with Flutter extension
-- A running Victory Reels backend (see [`docs/DEPLOYMENT.md`](../docs/DEPLOYMENT.md))
+- A running Victory Reels backend (see [`docs/DEVELOPMENT.md`](../docs/DEVELOPMENT.md))
 
 ---
 
@@ -35,13 +35,17 @@ flutter run
 # Connects to http://10.0.2.2:8000 automatically
 ```
 
-### Physical Android device (same WiFi as your dev machine)
+### Physical Android device (USB)
+
+Forward the phone's port 8000 to your machine over the cable, then point the app at `localhost`:
 
 ```bash
-flutter run --dart-define=BASE_URL=http://192.168.x.x:8000
+adb reverse tcp:8000 tcp:8000
+flutter run --dart-define=BASE_URL=http://localhost:8000
 ```
 
-Replace `192.168.x.x` with your machine's local IP (`ipconfig` on Windows, `ifconfig` on Mac/Linux).
+This works even when the backend runs inside WSL2, where a phone on Wi-Fi can't reach it.
+Re-run `adb reverse` after reconnecting the phone. Full walkthrough: [`docs/DEVELOPMENT.md`](../docs/DEVELOPMENT.md).
 
 ### iOS simulator
 

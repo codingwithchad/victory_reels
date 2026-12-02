@@ -44,9 +44,10 @@ flowchart LR
 
 ## Running it locally
 
-- Backend and video processor: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#development-local)
-- App: [app/README.md](app/README.md). You'll need your own Firebase project
-  (`flutterfire configure`), because Firebase config isn't committed.
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) walks through the whole stack: Postgres and
+Redis in Docker, the API, worker and video processor, and the app on an Android phone over
+USB. You'll need your own Firebase project for the app (`flutterfire configure`), because
+Firebase config isn't committed.
 
 ```bash
 # Backend tests (SQLite, no services needed)

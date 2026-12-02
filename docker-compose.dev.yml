@@ -1,0 +1,42 @@
+# Local development: Postgres and Redis only, on the same images as production.
+# Django, Celery and the video processor run on the host so they auto-reload
+# (see docs/DEPLOYMENT.md, "Development (local)").
+#
+#   docker compose -f docker-compose.dev.yml up -d     # start
+#   docker compose -f docker-compose.dev.yml down      # stop (data kept)
+#   docker compose -f docker-compose.dev.yml down -v   # stop and wipe the database
+#
+# Ports are bound to 127.0.0.1 only, so nothing is exposed on your network.
+# The password is a dev-only default that matches settings.py when DJANGO_DEBUG=True.
+
+name: victoryreels-dev
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: victoryreels
+      POSTGRES_USER: victoryreels
+      POSTGRES_PASSWORD: victoryreels_dev
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - dev_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U victoryreels"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  dev_postgres_data:

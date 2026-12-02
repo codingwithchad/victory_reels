@@ -95,45 +95,9 @@ docker compose exec api python manage.py createsuperuser
 
 ## Development (local)
 
-```bash
-cd backend
-
-# Linux/Mac
-python3 -m venv venv && source venv/bin/activate
-# Windows PowerShell
-python -m venv venv && .\venv\Scripts\Activate.ps1
-
-pip install -r requirements.txt
-export DJANGO_MEDIA_ROOT="$(pwd)/media"
-export DJANGO_DEBUG=True
-export SECRET_KEY=dev-only-secret
-export VIDEO_PROCESSOR_URL="http://127.0.0.1:8001/process/"
-python manage.py migrate
-python manage.py runserver 0.0.0.0:8000
-```
-
-Video processing service:
-
-```bash
-cd video-processor
-
-# Linux/Mac
-python3 -m venv .venv && source .venv/bin/activate
-# Windows PowerShell
-python -m venv .venv && .\.venv\Scripts\Activate.ps1
-
-pip install -r requirements.txt
-export RAW_MEDIA_ROOT="/path/to/victory-reels/backend/media"
-export PROCESSED_MEDIA_ROOT="/path/to/victory-reels/backend/media/processed_videos"
-uvicorn main:app --host 127.0.0.1 --port 8001 --reload
-```
-
-### Running tests
-
-```bash
-cd backend
-SECRET_KEY=test-key DJANGO_DEBUG=True python manage.py test --settings=RepBattleBackend.settings_test
-```
+See [DEVELOPMENT.md](DEVELOPMENT.md): Postgres and Redis in Docker
+(`docker-compose.dev.yml`), Django, Celery and the video processor in WSL, and the app on
+an Android phone over USB.
 
 ---
 
