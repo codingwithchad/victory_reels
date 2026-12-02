@@ -1,0 +1,66 @@
+# ── Secrets & credentials ── never commit; injected locally or in CI ────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+key.properties
+*service-account*.json
+*firebase-adminsdk*.json
+
+# Firebase client config — generate locally with `flutterfire configure`
+google-services.json
+GoogleService-Info.plist
+app/lib/firebase_options.dart
+
+# ── Test data & user media ── private, never in git (see docs/TEST_DATA.md) ─
+test-data/
+media/
+**/media/
+*.mp4
+*.mov
+*.temp
+
+# ── Python / Django ─────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+venv/
+.venv/
+env/
+*.sqlite3
+*.log
+backend/logs/
+backend/staticfiles/
+celerybeat-schedule
+
+# ── Flutter / Dart ──────────────────────────────────────────────────────────
+**/build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+**/.cxx/
+.gradle/
+local.properties
+
+# ── Editors & OS ────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+.vs/
+*.iml
+*.iws
+.DS_Store
+Thumbs.db
+
+# ── Claude Code local settings (shared CLAUDE.md files ARE committed) ───────
+.claude/settings.local.json

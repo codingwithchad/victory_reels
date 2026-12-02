@@ -1,0 +1,51 @@
+import '../constants.dart';
+
+class VictoryReel {
+  final int id;
+  final String user;
+  final String videoUrl;
+  final String? caption;
+  final bool isLocked;
+
+  /// On-device auto count (reps, or plank hold seconds). Null when the
+  /// exercise had no tracker.
+  final int? detectedReps;
+
+  /// The athlete's own count, entered before upload. May differ from
+  /// [detectedReps] — judges compare both against the video.
+  final int? claimedReps;
+
+  /// Second (since recording start) each rep completed — powers the
+  /// animated count that ticks up during playback. Empty when unavailable.
+  final List<double> repTimestamps;
+
+  VictoryReel({
+    required this.id,
+    required this.user,
+    required this.videoUrl,
+    required this.isLocked,
+    this.caption,
+    this.detectedReps,
+    this.claimedReps,
+    this.repTimestamps = const [],
+  });
+
+  factory VictoryReel.fromJson(Map<String, dynamic> json) => VictoryReel(
+        id: json['id'],
+        user: json['user'],
+        // Locked reels arrive without a video (the server withholds it).
+        videoUrl: json['video'] == null
+            ? ''
+            : json['video'].toString().startsWith('http')
+                ? json['video']
+                : '$baseUrl${json['video']}',
+        caption: json['caption'],
+        isLocked: json['is_locked'] ?? false,
+        detectedReps: json['detected_reps'],
+        claimedReps: json['claimed_reps'],
+        repTimestamps: (json['rep_timestamps'] as List?)
+                ?.map((v) => (v as num).toDouble())
+                .toList() ??
+            const [],
+      );
+}

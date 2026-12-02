@@ -1,0 +1,824 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:victoryreelsapp/services/api_service.dart';
+import 'package:victoryreelsapp/screens/challenges/challenge_details_screen.dart';
+
+class CreateChallengeScreen extends StatefulWidget {
+  const CreateChallengeScreen({super.key});
+
+  @override
+  State<CreateChallengeScreen> createState() => _CreateChallengeScreenState();
+}
+
+class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
+  final PageController _pageController = PageController();
+  int _currentStep = 0;
+  static const int _totalSteps = 5;
+
+  // Step 1 — exercise type
+  String _challengeType = 'Pushups';
+
+  // Step 2 — daily rep goal
+  int _dailyReps = 20;
+  final TextEditingController _repsController =
+      TextEditingController(text: '20');
+
+  // Step 3 — duration
+  int _durationDays = 30;
+
+  // Step 3 — recording window for a single attempt (seconds)
+  int _attemptSeconds = 20;
+
+  // Step 4 — challenge name
+  late TextEditingController _titleController;
+  bool _titleEdited = false;
+
+  // Step 5 — invite gym-mates + start date. (Friends UI hidden — the gym
+  // is the social boundary.)
+  String? _gymId;
+  List<Map<String, dynamic>> _gymMates = [];
+  final Set<String> _selectedMateIds = {};
+  bool _loadingGymMates = false;
+  DateTime _startDate = DateTime.now();
+  bool _isCreating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController(text: _suggestedTitle());
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    _repsController.dispose();
+    _titleController.dispose();
+    super.dispose();
+  }
+
+  String _suggestedTitle() =>
+      'My $_durationDays-Day $_challengeType Challenge';
+
+  void _refreshSuggestedTitle() {
+    if (!_titleEdited) {
+      _titleController.text = _suggestedTitle();
+    }
+  }
+
+  void _nextStep() {
+    if (_currentStep == 1) {
+      // Commit reps text field value before moving on
+      final parsed = int.tryParse(_repsController.text);
+      if (parsed == null || parsed <= 0) {
+        _showError('Enter a valid rep count.');
+        return;
+      }
+      setState(() => _dailyReps = parsed);
+    }
+
+    if (_currentStep < _totalSteps - 1) {
+      setState(() => _currentStep++);
+      _pageController.animateToPage(
+        _currentStep,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+      // Load gym-mates when arriving at step 4
+      if (_currentStep == 4 && _gymMates.isEmpty && !_loadingGymMates) {
+        _loadGymMates();
+      }
+    }
+  }
+
+  void _prevStep() {
+    if (_currentStep > 0) {
+      setState(() => _currentStep--);
+      _pageController.animateToPage(
+        _currentStep,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  Future<void> _loadGymMates() async {
+    setState(() => _loadingGymMates = true);
+    try {
+      final gyms = await ApiService.fetchMyGyms();
+      if (gyms.isEmpty) {
+        setState(() {
+          _gymId = null;
+          _gymMates = [];
+          _loadingGymMates = false;
+        });
+        return;
+      }
+      final gymId = gyms.first['id'].toString();
+      final list = await ApiService.fetchGymMembers(gymId);
+      setState(() {
+        _gymId = gymId;
+        _gymMates = List<Map<String, dynamic>>.from(list);
+        _loadingGymMates = false;
+      });
+    } catch (_) {
+      setState(() => _loadingGymMates = false);
+    }
+  }
+
+  Future<void> _createChallenge() async {
+    setState(() => _isCreating = true);
+    try {
+      final start = _startDate;
+      final end = start.add(Duration(days: _durationDays));
+      final maxParticipants = _selectedMateIds.length + 1;
+
+      final data = {
+        'title': _titleController.text.trim(),
+        'challenge_type': _challengeType,
+        'daily_reps_required': _dailyReps,
+        'duration': _durationDays,
+        'attempt_seconds': _attemptSeconds,
+        'start_date': DateFormat('yyyy-MM-dd').format(start),
+        'end_date': DateFormat('yyyy-MM-dd').format(end),
+        'max_participants': maxParticipants,
+        // Attach to the creator's gym so the reels land in the gym feed.
+        if (_gymId != null) 'gym': _gymId,
+      };
+
+      final result = await ApiService.createChallenge(data);
+      final challengeId = result['id'].toString();
+
+      // Send invites to each selected gym-mate (fire-and-forget, don't block)
+      for (final mateId in _selectedMateIds) {
+        ApiService.inviteToChallenge(challengeId, mateId)
+            .catchError((_) => <String, dynamic>{});
+      }
+
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChallengeDetailsScreen(
+            challengeId: challengeId,
+            challengeTitle: result['title']?.toString() ?? '',
+          ),
+        ),
+      );
+    } catch (e) {
+      setState(() => _isCreating = false);
+      _showError('Failed to create challenge. Please try again.');
+    }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _startDate,
+      firstDate: DateTime.now(),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) setState(() => _startDate = picked);
+  }
+
+  // ── Build ────────────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0A0A),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        leading: _currentStep > 0
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back_ios, color: Colors.white),
+                onPressed: _prevStep,
+              )
+            : const CloseButton(color: Colors.white),
+        title: _StepIndicator(current: _currentStep, total: _totalSteps),
+        centerTitle: true,
+      ),
+      body: PageView(
+        controller: _pageController,
+        physics: const NeverScrollableScrollPhysics(),
+        children: [
+          _StepExercise(
+            selected: _challengeType,
+            onSelect: (type) => setState(() {
+              _challengeType = type;
+              _refreshSuggestedTitle();
+            }),
+          ),
+          _StepReps(
+            controller: _repsController,
+            onPreset: (v) {
+              setState(() => _dailyReps = v);
+              _repsController.text = v.toString();
+            },
+          ),
+          _StepDuration(
+            selected: _durationDays,
+            onSelect: (d) => setState(() {
+              _durationDays = d;
+              _refreshSuggestedTitle();
+            }),
+            attemptSeconds: _attemptSeconds,
+            onSelectAttemptSeconds: (s) =>
+                setState(() => _attemptSeconds = s),
+          ),
+          _StepName(
+            controller: _titleController,
+            onChanged: (_) => setState(() => _titleEdited = true),
+          ),
+          _StepInvite(
+            gymMates: _gymMates,
+            loading: _loadingGymMates,
+            selected: _selectedMateIds,
+            startDate: _startDate,
+            onToggleMate: (id) => setState(() {
+              _selectedMateIds.contains(id)
+                  ? _selectedMateIds.remove(id)
+                  : _selectedMateIds.add(id);
+            }),
+            onStartToday: () => setState(() => _startDate = DateTime.now()),
+            onPickDate: _pickDate,
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+          child: _currentStep < _totalSteps - 1
+              ? ElevatedButton(
+                  onPressed: _nextStep,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.blue,
+                    minimumSize: const Size.fromHeight(52),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: const Text('Continue',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                )
+              : ElevatedButton(
+                  onPressed: _isCreating ? null : _createChallenge,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.blue,
+                    minimumSize: const Size.fromHeight(52),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: _isCreating
+                      ? const SizedBox(
+                          height: 22,
+                          width: 22,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white))
+                      : const Text('Launch Challenge 🚀',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Step indicator ──────────────────────────────────────────────────────────
+
+class _StepIndicator extends StatelessWidget {
+  final int current;
+  final int total;
+  const _StepIndicator({required this.current, required this.total});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(total, (i) {
+        final active = i == current;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          margin: const EdgeInsets.symmetric(horizontal: 3),
+          width: active ? 20 : 6,
+          height: 6,
+          decoration: BoxDecoration(
+            color: active ? Colors.blue : Colors.white24,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+// ── Step 1: Exercise ────────────────────────────────────────────────────────
+
+class _StepExercise extends StatelessWidget {
+  final String selected;
+  final ValueChanged<String> onSelect;
+  const _StepExercise({required this.selected, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 32),
+          const Text('What\'s the challenge?',
+              style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white)),
+          const SizedBox(height: 8),
+          const Text('Pick one exercise for this challenge.',
+              style: TextStyle(fontSize: 16, color: Colors.white54)),
+          const SizedBox(height: 40),
+          Row(
+            children: [
+              Expanded(
+                  child: _ExerciseCard(
+                emoji: '💪',
+                label: 'Pushups',
+                selected: selected == 'Pushups',
+                onTap: () => onSelect('Pushups'),
+              )),
+              const SizedBox(width: 16),
+              Expanded(
+                  child: _ExerciseCard(
+                emoji: '🦵',
+                label: 'Squats',
+                selected: selected == 'Squats',
+                onTap: () => onSelect('Squats'),
+              )),
+              const SizedBox(width: 16),
+              Expanded(
+                  child: _ExerciseCard(
+                emoji: '⏱️',
+                label: 'Plank',
+                selected: selected == 'Plank',
+                onTap: () => onSelect('Plank'),
+              )),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExerciseCard extends StatelessWidget {
+  final String emoji;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _ExerciseCard(
+      {required this.emoji,
+      required this.label,
+      required this.selected,
+      required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        height: 160,
+        decoration: BoxDecoration(
+          color: selected ? Colors.blue : const Color(0xFF1C1C1E),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? Colors.blue : Colors.white12,
+            width: 2,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(emoji, style: const TextStyle(fontSize: 48)),
+            const SizedBox(height: 12),
+            Text(label,
+                style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Step 2: Daily Reps ──────────────────────────────────────────────────────
+
+class _StepReps extends StatelessWidget {
+  final TextEditingController controller;
+  final ValueChanged<int> onPreset;
+  const _StepReps({required this.controller, required this.onPreset});
+
+  @override
+  Widget build(BuildContext context) {
+    const presets = [10, 20, 30, 50, 100];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 32),
+          const Text('Daily rep goal?',
+              style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white)),
+          const SizedBox(height: 8),
+          const Text('How many reps should everyone hit each day?',
+              style: TextStyle(fontSize: 16, color: Colors.white54)),
+          const SizedBox(height: 40),
+          // Large number input
+          Center(
+            child: SizedBox(
+              width: 140,
+              child: TextField(
+                controller: controller,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 56,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white),
+                decoration: const InputDecoration(
+                  border: InputBorder.none,
+                  hintText: '20',
+                  hintStyle: TextStyle(color: Colors.white24, fontSize: 56),
+                ),
+              ),
+            ),
+          ),
+          const Center(
+            child: Text('reps / day',
+                style: TextStyle(fontSize: 16, color: Colors.white38)),
+          ),
+          const SizedBox(height: 32),
+          // Quick presets
+          Wrap(
+            spacing: 10,
+            children: presets.map((v) {
+              return ActionChip(
+                label: Text('$v'),
+                backgroundColor: const Color(0xFF1C1C1E),
+                labelStyle: const TextStyle(color: Colors.white),
+                side: const BorderSide(color: Colors.white24),
+                onPressed: () => onPreset(v),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Step 3: Duration ────────────────────────────────────────────────────────
+
+class _StepDuration extends StatelessWidget {
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final int attemptSeconds;
+  final ValueChanged<int> onSelectAttemptSeconds;
+  const _StepDuration({
+    required this.selected,
+    required this.onSelect,
+    required this.attemptSeconds,
+    required this.onSelectAttemptSeconds,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const options = [
+      {'days': 7, 'label': '7 days', 'sub': 'Quick sprint'},
+      {'days': 14, 'label': '14 days', 'sub': 'Two weeks'},
+      {'days': 30, 'label': '30 days', 'sub': 'Build a habit'},
+    ];
+    const attemptOptions = [20, 30, 45, 60, 90, 120];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 32),
+          const Text('How long?',
+              style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white)),
+          const SizedBox(height: 8),
+          const Text('Pick the challenge length.',
+              style: TextStyle(fontSize: 16, color: Colors.white54)),
+          const SizedBox(height: 40),
+          ...options.map((o) {
+            final days = o['days'] as int;
+            final isSelected = selected == days;
+            return GestureDetector(
+              onTap: () => onSelect(days),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 20, vertical: 18),
+                decoration: BoxDecoration(
+                  color:
+                      isSelected ? Colors.blue : const Color(0xFF1C1C1E),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isSelected ? Colors.blue : Colors.white12,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Text(o['label'] as String,
+                        style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white)),
+                    const Spacer(),
+                    Text(o['sub'] as String,
+                        style: const TextStyle(
+                            fontSize: 14, color: Colors.white54)),
+                    const SizedBox(width: 8),
+                    Icon(
+                      isSelected
+                          ? Icons.check_circle
+                          : Icons.circle_outlined,
+                      color: isSelected ? Colors.white : Colors.white24,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+
+          const SizedBox(height: 24),
+          const Text('Attempt recording length',
+              style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white70)),
+          const SizedBox(height: 6),
+          const Text('How long each Victory Reel attempt can be recorded.',
+              style: TextStyle(fontSize: 13, color: Colors.white38)),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: attemptOptions.map((s) {
+              final isSelected = attemptSeconds == s;
+              return ChoiceChip(
+                label: Text('${s}s'),
+                selected: isSelected,
+                onSelected: (_) => onSelectAttemptSeconds(s),
+                selectedColor: Colors.blue,
+                backgroundColor: const Color(0xFF1C1C1E),
+                labelStyle: TextStyle(
+                  color: isSelected ? Colors.white : Colors.white70,
+                  fontWeight:
+                      isSelected ? FontWeight.bold : FontWeight.normal,
+                ),
+                side: BorderSide(
+                    color: isSelected ? Colors.blue : Colors.white24),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Step 4: Name ────────────────────────────────────────────────────────────
+
+class _StepName extends StatelessWidget {
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  const _StepName({required this.controller, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 32),
+          const Text('Name your challenge',
+              style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white)),
+          const SizedBox(height: 8),
+          const Text('Give it a name your gym-mates will remember.',
+              style: TextStyle(fontSize: 16, color: Colors.white54)),
+          const SizedBox(height: 40),
+          TextField(
+            controller: controller,
+            onChanged: onChanged,
+            maxLength: 60,
+            style: const TextStyle(fontSize: 22, color: Colors.white),
+            decoration: InputDecoration(
+              counterStyle: const TextStyle(color: Colors.white38),
+              filled: true,
+              fillColor: const Color(0xFF1C1C1E),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              hintText: 'Challenge name...',
+              hintStyle: const TextStyle(color: Colors.white24),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Step 5: Invite + Start ──────────────────────────────────────────────────
+
+class _StepInvite extends StatelessWidget {
+  final List<Map<String, dynamic>> gymMates;
+  final bool loading;
+  final Set<String> selected;
+  final DateTime startDate;
+  final ValueChanged<String> onToggleMate;
+  final VoidCallback onStartToday;
+  final VoidCallback onPickDate;
+
+  const _StepInvite({
+    required this.gymMates,
+    required this.loading,
+    required this.selected,
+    required this.startDate,
+    required this.onToggleMate,
+    required this.onStartToday,
+    required this.onPickDate,
+  });
+
+  bool get _isToday {
+    final now = DateTime.now();
+    return startDate.year == now.year &&
+        startDate.month == now.month &&
+        startDate.day == now.day;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 32),
+          const Text('Invite & launch',
+              style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white)),
+          const SizedBox(height: 8),
+          const Text('Pick gym-mates to challenge, then set a start date.',
+              style: TextStyle(fontSize: 16, color: Colors.white54)),
+          const SizedBox(height: 24),
+
+          // Gym-mates list
+          if (loading)
+            const Center(child: CircularProgressIndicator())
+          else if (gymMates.isEmpty)
+            const Text(
+                'No gym-mates yet — challenge will be solo.\n'
+                'Share your gym invite code to bring people in.',
+                style: TextStyle(color: Colors.white38))
+          else
+            Expanded(
+              child: ListView.builder(
+                itemCount: gymMates.length,
+                itemBuilder: (_, i) {
+                  final f = gymMates[i];
+                  final id = f['id'].toString();
+                  final isSelected = selected.contains(id);
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      backgroundColor: Colors.blue.shade800,
+                      child: Text(
+                        (f['username'] as String? ?? '?')[0].toUpperCase(),
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                    title: Text(f['username'] as String? ?? '',
+                        style: const TextStyle(color: Colors.white)),
+                    trailing: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isSelected ? Colors.blue : Colors.transparent,
+                        border: Border.all(
+                          color:
+                              isSelected ? Colors.blue : Colors.white38,
+                          width: 2,
+                        ),
+                      ),
+                      child: isSelected
+                          ? const Icon(Icons.check,
+                              size: 16, color: Colors.white)
+                          : null,
+                    ),
+                    onTap: () => onToggleMate(id),
+                  );
+                },
+              ),
+            ),
+
+          const SizedBox(height: 16),
+
+          // Start date row
+          const Text('Start date',
+              style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white70)),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: onStartToday,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    decoration: BoxDecoration(
+                      color: _isToday
+                          ? Colors.blue
+                          : const Color(0xFF1C1C1E),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color:
+                              _isToday ? Colors.blue : Colors.white12),
+                    ),
+                    child: const Center(
+                      child: Text('Today',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: GestureDetector(
+                  onTap: onPickDate,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    decoration: BoxDecoration(
+                      color: !_isToday
+                          ? Colors.blue
+                          : const Color(0xFF1C1C1E),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color:
+                              !_isToday ? Colors.blue : Colors.white12),
+                    ),
+                    child: Center(
+                      child: Text(
+                        _isToday
+                            ? 'Pick a date'
+                            : DateFormat('MMM d').format(startDate),
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
