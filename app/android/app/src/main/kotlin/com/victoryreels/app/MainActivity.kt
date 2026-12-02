@@ -1,4 +1,4 @@
-package com.example.victoryreelsapp
+package com.victoryreels.app
 
 import io.flutter.embedding.android.FlutterActivity
 

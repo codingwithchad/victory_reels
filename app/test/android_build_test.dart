@@ -154,4 +154,46 @@ void main() {
       expect(gitignore, contains('.keystore'));
     });
   });
+
+  group('MainActivity', () {
+    // The manifest declares android:name=".MainActivity", which Android resolves
+    // against the Gradle namespace. If the Kotlin file's package doesn't match,
+    // the app builds and installs but crashes on launch with ClassNotFoundException.
+    test('lives in the package named by the Gradle namespace', () {
+      final gradle = _read('$_appDir/build.gradle');
+      final namespace =
+          RegExp(r'namespace\s*=?\s*"([^"]+)"').firstMatch(gradle)!.group(1)!;
+
+      final activities = Directory('$_appDir/src/main')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => RegExp(r'[/\\]MainActivity\.(kt|java)$').hasMatch(f.path))
+          .toList();
+      expect(activities, hasLength(1), reason: 'Expected exactly one MainActivity');
+
+      final source = activities.single.readAsStringSync();
+      final package =
+          RegExp(r'^package\s+([\w.]+)', multiLine: true).firstMatch(source)!.group(1);
+      expect(package, namespace);
+    });
+  });
+
+  group('debug-only cleartext HTTP', () {
+    test('release (main) manifest does not reference a network security config', () {
+      expect(_read('$_appDir/src/main/AndroidManifest.xml'),
+          isNot(contains('networkSecurityConfig')));
+    });
+
+    test('debug config allows plain HTTP to localhost only', () {
+      final config =
+          _read('$_appDir/src/debug/res/xml/network_security_config.xml');
+      expect(config, isNot(contains('base-config')),
+          reason: 'A base-config would allow cleartext to every host');
+      final domains = RegExp(r'<domain[^>]*>([^<]+)</domain>')
+          .allMatches(config)
+          .map((m) => m.group(1))
+          .toSet();
+      expect(domains, {'localhost', '127.0.0.1'});
+    });
+  });
 }

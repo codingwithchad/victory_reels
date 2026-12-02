@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only. Allows plain HTTP to the local dev backend, reached over USB
+     with `adb reverse tcp:8000 tcp:8000`. Release builds keep Android's default
+     (HTTPS only) because this file and the manifest that references it are not
+     part of the release source set. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>
