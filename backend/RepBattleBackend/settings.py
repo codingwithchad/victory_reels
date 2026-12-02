@@ -206,10 +206,15 @@ MEDIA_URL  = os.getenv("DJANGO_MEDIA_URL", "/media/")
 
 # — Cloud storage (S3-compatible: AWS S3, Cloudflare R2, MinIO) —
 # Set AWS_ACCESS_KEY_ID to enable cloud storage; omit for local file storage.
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+}
+
 _AWS_ACCESS_KEY_ID = os.getenv('AWS_ACCESS_KEY_ID', '')
 
 if _AWS_ACCESS_KEY_ID:
-    DEFAULT_FILE_STORAGE = 'storages.backends.s3boto3.S3Boto3Storage'
+    STORAGES['default'] = {'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage'}
 
     AWS_ACCESS_KEY_ID     = _AWS_ACCESS_KEY_ID
     AWS_SECRET_ACCESS_KEY = os.getenv('AWS_SECRET_ACCESS_KEY', '')
@@ -234,7 +239,7 @@ if _AWS_ACCESS_KEY_ID:
 # — External video‐processor URL (FastAPI) —
 VIDEO_PROCESSOR_URL = os.getenv(
     "VIDEO_PROCESSOR_URL",
-    "http://127.0.0.1:8000/process/"
+    "http://127.0.0.1:8001/process/"
 )
 
 # — Email settings —

@@ -18,7 +18,7 @@ class StorageBackendSelectionTest(TestCase):
     """settings.py selects the right storage class based on AWS_ACCESS_KEY_ID."""
 
     def _reload_storage_setting(self, env_vars):
-        """Return what DEFAULT_FILE_STORAGE settings.py would produce for the given env."""
+        """Return the default storage backend settings.py would produce for the given env."""
         import importlib
         import RepBattleBackend.settings as s
 
@@ -30,7 +30,7 @@ class StorageBackendSelectionTest(TestCase):
                 else:
                     os.environ[k] = v
             importlib.reload(s)
-            return getattr(s, 'DEFAULT_FILE_STORAGE', 'django.core.files.storage.FileSystemStorage')
+            return s.STORAGES['default']['BACKEND']
         finally:
             # Restore
             for k, orig in original_env.items():
@@ -161,7 +161,7 @@ class SaveProcessedFileTest(TestCase):
 
     def test_is_local_storage_true_for_filesystem(self):
         from api.tasks import _is_local_storage
-        with override_settings(DEFAULT_FILE_STORAGE='django.core.files.storage.FileSystemStorage'):
+        with override_settings(STORAGES={'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'}}):
             # Reinitialise default_storage for the override
             from django.core.files.storage import default_storage
             with patch('api.tasks.default_storage', FileSystemStorage()):

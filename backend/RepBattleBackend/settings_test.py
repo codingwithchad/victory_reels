@@ -27,7 +27,10 @@ CACHES = {
 EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
 
 # Always use local file storage in tests — never hit real S3
-DEFAULT_FILE_STORAGE = 'django.core.files.storage.FileSystemStorage'
+STORAGES = {
+    **STORAGES,  # noqa: F405
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+}
 # Clear any AWS env vars that might bleed in from the shell
 import os as _os
 for _k in ('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_STORAGE_BUCKET_NAME',
