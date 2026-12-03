@@ -4,12 +4,13 @@ Regression tests for account-security and privacy rules.
 Each test here pins down a specific rule (who can see or change what) so it
 can't be silently undone by a later change.
 """
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import connection
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -129,11 +130,24 @@ class ChallengeVisibilityTest(APITestCase):
         resp = self.client.get(reverse('challenge-leaderboard', args=[self.gym_challenge.id]))
         self.assertEqual(resp.status_code, 404)
 
-    def test_gym_member_sees_reels(self):
+    def test_gym_member_outside_challenge_cannot_see_reels_by_default(self):
         _auth(self.client, self.member)
         resp = self.client.get(reverse('victory-reels', args=[self.gym_challenge.id]))
-        self.assertEqual(resp.status_code, 200)
-        self.assertIsNotNone(resp.data['results'][0]['video'])
+        self.assertEqual(resp.status_code, 403)
+
+        resp = self.client.get(reverse('gym-victory-reels', args=[self.gym.id]))
+        self.assertEqual(resp.data['results'], [])
+
+        resp = self.client.get(reverse('challenge-detail', args=[self.gym_challenge.id]))
+        self.assertEqual(resp.status_code, 200)  # can still find and join it
+        self.assertEqual(resp.data['victory_reels'], [])
+
+    def test_gym_member_outside_challenge_cannot_see_leaderboard_or_feed(self):
+        _auth(self.client, self.member)
+        resp = self.client.get(reverse('challenge-leaderboard', args=[self.gym_challenge.id]))
+        self.assertEqual(resp.status_code, 404)
+        resp = self.client.get(reverse('challenge-feed', args=[self.gym_challenge.id]))
+        self.assertEqual(resp.status_code, 403)
 
 
 class PostToUnlockTest(APITestCase):
@@ -174,3 +188,105 @@ class PostToUnlockTest(APITestCase):
         others = [r for r in resp.data['results'] if r['user'] == 'poster']
         self.assertFalse(others[0]['is_locked'])
         self.assertIsNotNone(others[0]['video'])
+
+
+    def test_unlock_is_per_day(self):
+        """Yesterday's post doesn't unlock today's feed (BeReal-style)."""
+        mine = VictoryReel.objects.create(challenge=self.challenge, user=self.lurker,
+                                          video='victory_reels/l.mp4')
+        VictoryReel.objects.filter(pk=mine.pk).update(
+            created_at=timezone.now() - timedelta(days=1))
+        _auth(self.client, self.lurker)
+        resp = self.client.get(reverse('victory-reels', args=[self.challenge.id]))
+        others = [r for r in resp.data['results'] if r['user'] == 'poster']
+        self._assert_locked(others[0])
+
+    def test_own_reel_never_locked(self):
+        _auth(self.client, self.poster)
+        resp = self.client.get(reverse('victory-reels', args=[self.challenge.id]))
+        self.assertFalse(resp.data['results'][0]['is_locked'])
+
+    def test_raw_video_list_only_returns_own_uploads(self):
+        from api.models.video import ChallengeVideo
+        ChallengeVideo.objects.create(challenge=self.challenge, user=self.poster,
+                                      video_file='victory_reels/p_raw.mp4')
+        _auth(self.client, self.lurker)
+        resp = self.client.get(reverse('challenge-video-list', args=[self.challenge.id]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data['results'], [])
+
+
+class ShareWithGymTest(APITestCase):
+    """Opening up needs BOTH the coach (challenge.open_to_gym) and the athlete
+    (reel.share_with_gym). Either one alone keeps the reel private."""
+
+    def setUp(self):
+        self.coach = User.objects.create_user('coach', password='x')
+        self.athlete = User.objects.create_user('athlete', password='x')
+        self.rookie = User.objects.create_user('rookie', password='x')   # joined, not posted
+        self.member = User.objects.create_user('member', password='x')   # gym only
+        self.outsider = User.objects.create_user('outsider2', password='x')
+        self.gym = Gym.objects.create(name='Dojo', owner=self.coach)
+        for u in (self.coach, self.athlete, self.rookie, self.member):
+            GymMembership.objects.create(gym=self.gym, user=u)
+
+    def _setup(self, open_to_gym, share):
+        challenge = _challenge(self.coach, gym=self.gym, open_to_gym=open_to_gym)
+        for u in (self.coach, self.athlete, self.rookie):
+            ChallengeParticipant.objects.create(user=u, challenge=challenge)
+        VictoryReel.objects.create(challenge=challenge, user=self.athlete,
+                                   video='victory_reels/a.mp4', caption='shared?',
+                                   share_with_gym=share)
+        return challenge
+
+    def _reels(self, user, challenge):
+        _auth(self.client, user)
+        return self.client.get(reverse('victory-reels', args=[challenge.id]))
+
+    def test_both_opt_ins_share_with_gym_and_unposted_participants(self):
+        challenge = self._setup(open_to_gym=True, share=True)
+        for user in (self.member, self.rookie):
+            resp = self._reels(user, challenge)
+            self.assertEqual(resp.status_code, 200)
+            reel = resp.data['results'][0]
+            self.assertFalse(reel['is_locked'])
+            self.assertIsNotNone(reel['video'])
+
+        _auth(self.client, self.member)
+        resp = self.client.get(reverse('gym-victory-reels', args=[self.gym.id]))
+        self.assertEqual(len(resp.data['results']), 1)
+
+    def test_athlete_opt_in_without_coach_stays_private(self):
+        challenge = self._setup(open_to_gym=False, share=True)
+        self.assertEqual(self._reels(self.member, challenge).status_code, 403)
+        reel = self._reels(self.rookie, challenge).data['results'][0]
+        self.assertTrue(reel['is_locked'])
+        self.assertIsNone(reel['video'])
+
+    def test_coach_open_without_athlete_opt_in_stays_private(self):
+        challenge = self._setup(open_to_gym=True, share=False)
+        resp = self._reels(self.member, challenge)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data['results'], [])
+        reel = self._reels(self.rookie, challenge).data['results'][0]
+        self.assertTrue(reel['is_locked'])
+
+        _auth(self.client, self.member)
+        resp = self.client.get(reverse('gym-victory-reels', args=[self.gym.id]))
+        self.assertEqual(resp.data['results'], [])
+
+    def test_shared_reel_never_reaches_other_gyms(self):
+        challenge = self._setup(open_to_gym=True, share=True)
+        _auth(self.client, self.outsider)
+        resp = self.client.get(reverse('victory-reels', args=[challenge.id]))
+        self.assertEqual(resp.status_code, 403)
+
+    def test_open_to_gym_requires_a_gym(self):
+        _auth(self.client, self.coach)
+        resp = self.client.post(reverse('challenge-create'), {
+            'title': 'No gym', 'challenge_type': 'Pushups',
+            'start_date': str(date.today()), 'end_date': str(date.today()),
+            'open_to_gym': True,
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('open_to_gym', resp.data)

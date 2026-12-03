@@ -30,6 +30,8 @@ class ChallengeVideo(models.Model):
     # Seconds (since recording start) each rep completed, e.g. [2.1, 4.3, 6.0].
     # Lets the player animate the count ticking up in sync with playback.
     rep_timestamps = models.JSONField(null=True, blank=True)
+    # Athlete's opt-in to share with the gym; copied onto the VictoryReel.
+    share_with_gym = models.BooleanField(default=False)
     created_at     = models.DateTimeField(auto_now_add=True)
 
     # ← new fields

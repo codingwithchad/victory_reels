@@ -41,6 +41,11 @@ class ChallengeSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
+        if data.get('open_to_gym') and not data.get('gym'):
+            raise serializers.ValidationError(
+                {'open_to_gym': 'Only a gym challenge can be opened to the gym.'}
+            )
+
         start_date = data.get('start_date')
         end_date = data.get('end_date')
         if start_date and end_date and end_date < start_date:
@@ -79,7 +84,7 @@ class ChallengeDetailSerializer(serializers.ModelSerializer):
             'id', 'title', 'description', 'challenge_type', 'reps_required',
             'daily_reps_required', 'scoring_type', 'start_date', 'end_date',
             'start_time', 'end_time', 'duration', 'attempt_seconds', 'difficulty', 'image',
-            'max_participants', 'gym', 'created_by', 'created_at', 'is_active',
+            'max_participants', 'gym', 'open_to_gym', 'created_by', 'created_at', 'is_active',
             'participants_count', 'is_participant', 'victory_reels'
         ]
 
@@ -87,15 +92,19 @@ class ChallengeDetailSerializer(serializers.ModelSerializer):
         return obj.is_active()
 
     def get_victory_reels(self, obj):
-        # Only people who can see this challenge's content get its reels, and
-        # the post-to-unlock rule applies here exactly like the reels endpoint.
-        from api.views.visibility import user_can_view_challenge_content, reels_locked_for
+        # Same rule as the reels endpoint: only reels this user may receive,
+        # with post-to-unlock applied by VictoryReelSerializer.
+        from api.views.visibility import viewable_reels_q
         request = self.context.get('request')
-        if request is None or not user_can_view_challenge_content(request.user, obj):
+        if request is None:
             return []
-        context = {**self.context, 'locked': reels_locked_for(request.user, obj)}
-        victory_reels = obj.victory_reels.select_related('user').order_by('-created_at')
-        return VictoryReelSerializer(victory_reels, many=True, context=context).data
+        victory_reels = (
+            obj.victory_reels.filter(viewable_reels_q(request.user))
+            .distinct()
+            .select_related('user', 'challenge')
+            .order_by('-created_at')
+        )
+        return VictoryReelSerializer(victory_reels, many=True, context=self.context).data
 
     def get_is_participant(self, obj):
         # The request is automatically included in the serializer context by DRF generic views.
@@ -130,14 +139,15 @@ class VictoryReelSerializer(serializers.ModelSerializer):
 
     class Meta:
        model = VictoryReel
-       fields = ['id', 'challenge', 'user', 'video', 'caption', 'detected_reps', 'claimed_reps', 'rep_timestamps', 'created_at', 'is_locked']
+       fields = ['id', 'challenge', 'user', 'video', 'caption', 'detected_reps', 'claimed_reps', 'rep_timestamps', 'share_with_gym', 'created_at', 'is_locked']
        read_only_fields = ['id', 'user', 'challenge', 'created_at']
 
     def get_is_locked(self, obj):
-        # Only lock other users' reels if current user hasn't posted
-        if obj.user == self.context['request'].user:
-            return False
-        return self.context.get('locked', False)
+        # Post-to-unlock, per day (api/views/visibility.py). Locked unless it's
+        # your own reel, a reel shared with the gym, or you've posted today.
+        from api.views.visibility import reel_locked_for
+        cache = self.context.setdefault('_posted_today', {})
+        return reel_locked_for(self.context['request'].user, obj, cache)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

@@ -207,11 +207,15 @@ class VictoryReelSignalTest(APITestCase):
         friend1 = User.objects.create_user(username='j2', password='pass')
         friend2 = User.objects.create_user(username='j3', password='pass')
         stranger = User.objects.create_user(username='j4', password='pass')
+        outside_friend = User.objects.create_user(username='j5', password='pass')
 
         Friendship.objects.create(user1=poster, user2=friend1)
         Friendship.objects.create(user1=poster, user2=friend2)
+        Friendship.objects.create(user1=poster, user2=outside_friend)
 
         challenge = _make_challenge(poster)
+        for u in (poster, friend1, friend2):
+            ChallengeParticipant.objects.create(user=u, challenge=challenge)
         VictoryReel.objects.create(
             challenge=challenge, user=poster,
             video='victory_reels/fake.mp4', caption='',
@@ -225,6 +229,10 @@ class VictoryReelSignalTest(APITestCase):
         )
         self.assertFalse(
             Notification.objects.filter(user=stranger, notification_type='victory_reel').exists()
+        )
+        # A friend who isn't in the challenge must not learn about it
+        self.assertFalse(
+            Notification.objects.filter(user=outside_friend, notification_type='victory_reel').exists()
         )
         # Poster does not notify themselves
         self.assertFalse(

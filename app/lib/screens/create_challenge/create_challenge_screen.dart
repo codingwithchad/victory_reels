@@ -42,6 +42,9 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
   bool _loadingGymMates = false;
   DateTime _startDate = DateTime.now();
   bool _isCreating = false;
+  // Private by default. When on, each athlete may opt in to share their
+  // reel with the whole gym (they still choose per attempt).
+  bool _openToGym = false;
 
   @override
   void initState() {
@@ -142,8 +145,9 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
         'start_date': DateFormat('yyyy-MM-dd').format(start),
         'end_date': DateFormat('yyyy-MM-dd').format(end),
         'max_participants': maxParticipants,
-        // Attach to the creator's gym so the reels land in the gym feed.
+        // Attach to the creator's gym: only its members can find and join it.
         if (_gymId != null) 'gym': _gymId,
+        if (_gymId != null) 'open_to_gym': _openToGym,
       };
 
       final result = await ApiService.createChallenge(data);
@@ -248,6 +252,9 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
             }),
             onStartToday: () => setState(() => _startDate = DateTime.now()),
             onPickDate: _pickDate,
+            hasGym: _gymId != null,
+            openToGym: _openToGym,
+            onOpenToGymChanged: (v) => setState(() => _openToGym = v),
           ),
         ],
       ),
@@ -663,6 +670,9 @@ class _StepInvite extends StatelessWidget {
   final ValueChanged<String> onToggleMate;
   final VoidCallback onStartToday;
   final VoidCallback onPickDate;
+  final bool hasGym;
+  final bool openToGym;
+  final ValueChanged<bool> onOpenToGymChanged;
 
   const _StepInvite({
     required this.gymMates,
@@ -672,6 +682,9 @@ class _StepInvite extends StatelessWidget {
     required this.onToggleMate,
     required this.onStartToday,
     required this.onPickDate,
+    required this.hasGym,
+    required this.openToGym,
+    required this.onOpenToGymChanged,
   });
 
   bool get _isToday {
@@ -751,6 +764,22 @@ class _StepInvite extends StatelessWidget {
             ),
 
           const SizedBox(height: 16),
+
+          // Coach's half of the opt-in: allow athletes to share with the gym.
+          if (hasGym)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: openToGym,
+              onChanged: onOpenToGymChanged,
+              activeColor: Colors.blue,
+              title: const Text('Let athletes share with the gym',
+                  style: TextStyle(color: Colors.white)),
+              subtitle: const Text(
+                  'Off: only participants see attempts, after posting their '
+                  'own that day. On: each athlete can choose to show their '
+                  'attempt to every gym member.',
+                  style: TextStyle(color: Colors.white38)),
+            ),
 
           // Start date row
           const Text('Start date',

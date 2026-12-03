@@ -80,6 +80,7 @@ def process_video(self, video_id, challenge_id, video_path, filename):
             detected_reps=video.detected_reps,
             claimed_reps=video.claimed_reps,
             rep_timestamps=video.rep_timestamps,
+            share_with_gym=video.share_with_gym,
         )
         logger.info("process_video: video %s processed successfully", video_id)
 

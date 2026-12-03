@@ -169,6 +169,7 @@ class ApiService {
     int? detectedReps,
     int? claimedReps,
     List<double>? repTimestamps,
+    bool shareWithGym = false,
   }) async {
     final file = File(videoPath);
     if (!file.existsSync()) {
@@ -191,6 +192,7 @@ class ApiService {
     if (repTimestamps != null && repTimestamps.isNotEmpty) {
       request.fields['rep_timestamps'] = json.encode(repTimestamps);
     }
+    request.fields['share_with_gym'] = shareWithGym ? 'true' : 'false';
 
     final streamedResponse = await request.send();
     final response = await http.Response.fromStream(streamedResponse);

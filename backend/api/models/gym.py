@@ -1,8 +1,9 @@
 # api/models/gym.py
 #
 # The gym is the social boundary of Victory Reels: gyms sign up, members join
-# the gym in-app, and every gym member can see every video from all of that
-# gym's challenges (the gym feed) — lurkers included. No billing in MVP.
+# the gym in-app, and only gym members can find and join its challenges.
+# Videos stay private to each challenge unless the coach opens the challenge
+# to the gym and the athlete opts in (api/views/visibility.py). No billing in MVP.
 
 import uuid
 

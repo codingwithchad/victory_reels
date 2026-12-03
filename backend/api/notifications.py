@@ -150,7 +150,12 @@ def on_victory_reel(sender, instance, created, **kwargs):
     from django.contrib.auth import get_user_model
     User = get_user_model()
 
+    from api.views.visibility import user_can_view_challenge_content
+
     for friend in User.objects.filter(pk__in=friend_ids):
+        # Don't reveal a private challenge to friends who can't see it.
+        if not user_can_view_challenge_content(friend, instance.challenge):
+            continue
         send_push(
             user=friend,
             title='New Victory Reel',

@@ -18,6 +18,7 @@ from api.serializers.challenge_serializers import (
 from api.models.friendship import Friendship
 from api.views.visibility import (
     discoverable_challenges_q,
+    is_challenge_participant,
     user_can_discover_challenge,
     user_can_view_challenge_content,
 )
@@ -108,9 +109,9 @@ class ChallengeFeedView(generics.ListCreateAPIView):
             challenge = Challenge.objects.get(id=challenge_id)
         except Challenge.DoesNotExist:
             raise NotFound("Challenge not found.")
-        # Visibility rule: same challenge OR same gym.
-        if not user_can_view_challenge_content(self.request.user, challenge):
-            raise PermissionDenied("Join the challenge or its gym to see this feed.")
+        # Feed posts have no share opt-in, so they stay participants-only.
+        if not is_challenge_participant(self.request.user, challenge):
+            raise PermissionDenied("Join the challenge to see this feed.")
         return ChallengeFeed.objects.filter(challenge_id=challenge_id).order_by('created_at')
 
     def perform_create(self, serializer):

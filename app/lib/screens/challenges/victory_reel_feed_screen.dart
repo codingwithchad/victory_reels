@@ -234,7 +234,7 @@ class _VictoryReelCardState extends State<VictoryReelCard> {
   int _playbackCount = 0;
 
   /// Locked reels are never fetched — there's nothing to play until the
-  /// viewer posts their own attempt.
+  /// viewer posts their own attempt today.
   bool get _hasVideo => !widget.reel.isLocked && widget.reel.videoUrl.isNotEmpty;
 
   @override
@@ -418,7 +418,7 @@ class _VictoryReelCardState extends State<VictoryReelCard> {
                     Icon(Icons.lock, size: 48, color: Colors.white),
                     SizedBox(height: 12),
                     Text(
-                      "Post your Challenge attempt to see the feed.",
+                      "Post today's attempt to unlock the feed.",
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,

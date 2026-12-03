@@ -26,10 +26,12 @@ flowchart LR
   camera frames are never sent anywhere for counting. The count is an *assisted
   count*: the athlete confirms or corrects it, and both numbers travel with the
   video. See [docs/REP_COUNTING_DECISION.md](docs/REP_COUNTING_DECISION.md).
-- **Post-to-unlock feed.** Inside a challenge you see other people's attempts only
-  after you post your own (BeReal-style). This is enforced by the API, not the app.
-- **The gym is the privacy boundary.** Challenge content is visible only to people
-  in the same challenge or the same gym.
+- **Private by default, post-to-unlock.** Only a challenge's participants see its
+  attempts, and only after posting their own that day (BeReal-style). This is
+  enforced by the API, not the app.
+- **Sharing is opt-in on both sides.** The coach who creates a gym challenge can
+  open it to the gym; each athlete then chooses per attempt whether every gym
+  member may watch it. Only gym members can find and join a gym's challenges.
 
 ## Repository layout
 

@@ -29,8 +29,10 @@ Design context: `docs/REP_COUNTING_DECISION.md` (why counting is on-device),
 - **No test data or user media in git.** `test-data/` and `backend/media/` are
   gitignored; volunteer videos are consent-based (see `docs/TEST_DATA.md`).
 - **Visibility is enforced server-side** in `backend/api/views/visibility.py`:
-  content is visible to the *same challenge* or *same gym*. Post-to-unlock locked
-  reels must not include `video`/`caption`/counts in API responses. New endpoints
+  private by default — only the challenge's participants, and other people's reels
+  stay locked until you post that day. A reel reaches the rest of the gym only if
+  the coach set `Challenge.open_to_gym` AND the athlete set `share_with_gym`.
+  Locked reels must not include `video`/`caption`/counts in API responses. New endpoints
   that return challenge content must use these helpers, with tests in
   `backend/api/tests/test_privacy_regressions.py`.
 - Passwords are only ever stored hashed on `UserProfile`; onboarding records never hold them.

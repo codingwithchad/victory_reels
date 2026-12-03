@@ -1,8 +1,9 @@
 # api/views/gym_views.py
 #
-# The gym is the social boundary: gym feed shows every Victory Reel from all
-# of that gym's challenges to every gym member — lurkers included (that's the
-# conversion funnel into joining a challenge). No billing in MVP.
+# The gym is the social boundary: only members find and join its challenges.
+# The gym feed shows what each member may see under api/views/visibility.py:
+# reels from their own challenges (locked until they post today) plus reels
+# the coach and athlete both chose to share with the gym. No billing in MVP.
 
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
@@ -18,6 +19,7 @@ from api.serializers.challenge_serializers import (
     VictoryReelSerializer,
 )
 from api.serializers.gym_serializers import GymSerializer
+from api.views.visibility import viewable_reels_q
 
 
 def _require_membership(user, gym_id):
@@ -65,10 +67,11 @@ class MyGymsView(generics.ListAPIView):
 
 
 class GymVictoryReelsView(generics.ListAPIView):
-    """GET /api/gyms/<gym_id>/victory-reels/ — the gym feed.
+    """GET /api/gyms/<gym_id>/victory-reels/ — the gym feed, newest first.
 
-    Every reel from every challenge at this gym, newest first. Members only.
-    Never locked: lurkers watching is the point.
+    Members only. Each member gets the reels they may see (visibility.py):
+    their own challenges' reels, locked until they post today, plus reels
+    shared with the gym.
     """
     serializer_class = VictoryReelSerializer
     permission_classes = [IsAuthenticated]
@@ -78,14 +81,11 @@ class GymVictoryReelsView(generics.ListAPIView):
         _require_membership(self.request.user, gym_id)
         return (
             VictoryReel.objects.filter(challenge__gym_id=gym_id)
+            .filter(viewable_reels_q(self.request.user))
+            .distinct()
             .select_related('user', 'challenge')
             .order_by('-created_at')
         )
-
-    def get_serializer_context(self):
-        context = super().get_serializer_context()
-        context['locked'] = False
-        return context
 
 
 class GymMembersView(APIView):

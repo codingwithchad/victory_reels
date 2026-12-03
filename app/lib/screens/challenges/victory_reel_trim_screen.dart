@@ -59,6 +59,12 @@ class _VictoryReelTrimScreenState extends State<VictoryReelTrimScreen> {
   String? _processingVideoId;
   Timer? _pollTimer;
   bool _isMuted = false;
+
+  /// The coach opened this challenge to the gym, so the athlete may opt in.
+  bool _canShareWithGym = false;
+
+  /// The athlete's opt-in. Off by default: privacy first.
+  bool _shareWithGym = false;
   String? _selectedMusic;
   final List<String> _musicOptions = [
     "No Music",
@@ -76,6 +82,17 @@ class _VictoryReelTrimScreenState extends State<VictoryReelTrimScreen> {
         setState(() {});
         _videoController.play();
       });
+    _loadSharePolicy();
+  }
+
+  Future<void> _loadSharePolicy() async {
+    try {
+      final challenge = await ApiService.getChallengeDetails(widget.challengeId);
+      if (!mounted) return;
+      setState(() => _canShareWithGym = challenge['open_to_gym'] == true);
+    } catch (_) {
+      // No switch shown: the attempt stays private, which is the safe default.
+    }
   }
 
   @override
@@ -98,6 +115,7 @@ class _VictoryReelTrimScreenState extends State<VictoryReelTrimScreen> {
         claimedReps: int.tryParse(_countController.text.trim()),
         repTimestamps:
             widget.repTimestamps.isNotEmpty ? widget.repTimestamps : null,
+        shareWithGym: _canShareWithGym && _shareWithGym,
       );
       final videoId = result['id']?.toString();
       if (videoId == null) throw Exception('No video id returned');
@@ -292,6 +310,25 @@ class _VictoryReelTrimScreenState extends State<VictoryReelTrimScreen> {
                   ),
                 ),
               ),
+
+              // Athlete's half of the opt-in (only offered if the coach
+              // opened the challenge to the gym).
+              if (_canShareWithGym)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _shareWithGym,
+                    onChanged: (v) => setState(() => _shareWithGym = v),
+                    activeColor: Colors.amber,
+                    title: const Text('Share with my gym',
+                        style: TextStyle(color: Colors.white)),
+                    subtitle: const Text(
+                        'Every gym member can watch this attempt. Off: only '
+                        'challengers who posted today can.',
+                        style: TextStyle(color: Colors.white54)),
+                  ),
+                ),
 
               // Music Selection
               Padding(

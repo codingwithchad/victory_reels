@@ -33,12 +33,16 @@ class Challenge(models.Model):
     difficulty = models.CharField(max_length=255, blank=True, default='Medium')
     image = models.ImageField(upload_to="challenges/", null=True, blank=True)
     max_participants = models.PositiveIntegerField(default=1)
-    # The gym this challenge belongs to. All members of the gym can see its
-    # videos in the gym feed; null = a personal/friends challenge (no gym).
+    # The gym this challenge belongs to: only its members can find and join
+    # it. Null = a personal/friends challenge (no gym).
     gym = models.ForeignKey(
         'api.Gym', on_delete=models.SET_NULL, null=True, blank=True,
         related_name='challenges',
     )
+    # Set by the creator (the coach): lets athletes share their reels with the
+    # whole gym. Off by default; each athlete still opts in per reel
+    # (VictoryReel.share_with_gym). Rules live in api/views/visibility.py.
+    open_to_gym = models.BooleanField(default=False)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     created_at = models.DateTimeField(auto_now_add=True)    
 
@@ -94,6 +98,9 @@ class VictoryReel(models.Model):
     # Seconds (since recording start) each rep completed, e.g. [2.1, 4.3, 6.0].
     # Lets the player animate the count ticking up in sync with playback.
     rep_timestamps = models.JSONField(null=True, blank=True)
+    # The athlete's opt-in to show this reel to the whole gym. Only takes
+    # effect when the challenge is open_to_gym (see api/views/visibility.py).
+    share_with_gym = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

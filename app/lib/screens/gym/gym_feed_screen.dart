@@ -5,9 +5,9 @@ import 'package:victoryreelsapp/services/api_service.dart';
 import 'package:victoryreelsapp/screens/challenges/victory_reel_feed_screen.dart'
     show VictoryReelCard;
 
-/// The gym feed — every Victory Reel from all of this gym's challenges,
-/// newest first, browsed reels-style. Visible to every gym member, including
-/// lurkers who haven't joined a challenge yet (that's the conversion funnel).
+/// The gym feed, newest first, browsed reels-style. Shows what the server
+/// lets this member see: reels from their own challenges (locked until they
+/// post today) plus attempts the coach and athlete chose to share with the gym.
 class GymFeedScreen extends StatefulWidget {
   const GymFeedScreen({super.key});
 
@@ -126,7 +126,7 @@ class _GymFeedScreenState extends State<GymFeedScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Enter the invite code from your gym to see everyone\'s Victory Reels.',
+            'Enter the invite code from your gym to find and join its challenges.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 15, color: Colors.white70),
           ),

@@ -1,12 +1,23 @@
 # api/views/visibility.py
 #
-# The one visibility rule for challenge content (videos, reels, feed):
-# you can see it if you're in the SAME CHALLENGE or at the SAME GYM.
+# The one visibility rule for challenge content (videos, reels, feed).
+# Private by default, BeReal-style:
+#
+#   1. Only the challenge's participants see its content.
+#   2. A participant sees other people's reels only after posting their own
+#      reel *today*. Until then those reels arrive locked: no video, caption
+#      or counts (see VictoryReelSerializer).
+#   3. Opening up is opt-in on both sides. The challenge's creator (the coach)
+#      can mark a gym challenge `open_to_gym`, and each athlete can mark a reel
+#      `share_with_gym`. Only when BOTH are set is that reel visible, unlocked,
+#      to every member of the gym, including participants who haven't posted.
 #
 # Every endpoint that returns challenge content goes through these helpers so
-# the rule is enforced in exactly one place, server-side.
+# the rule is enforced in exactly one place, server-side. "Today" is the
+# server's date (settings.TIME_ZONE).
 
 from django.db.models import Q
+from django.utils import timezone
 
 from api.models.challenge import ChallengeParticipant, VictoryReel
 from api.models.gym import GymMembership
@@ -27,8 +38,16 @@ def is_gym_member(user, challenge):
     ).exists()
 
 
+def is_open_to_gym(challenge):
+    """The coach opened this challenge to its gym (athletes still opt in)."""
+    return bool(challenge.open_to_gym and challenge.gym_id)
+
+
 def user_can_view_challenge_content(user, challenge):
-    return is_challenge_participant(user, challenge) or is_gym_member(user, challenge)
+    """Participants always; other gym members only if the coach opened it."""
+    return is_challenge_participant(user, challenge) or (
+        is_open_to_gym(challenge) and is_gym_member(user, challenge)
+    )
 
 
 def user_can_discover_challenge(user, challenge):
@@ -45,19 +64,47 @@ def discoverable_challenges_q(user):
     return Q(gym__isnull=True) | Q(gym__memberships__user=user)
 
 
-def viewable_content_q(user, prefix='challenge__'):
-    """Queryset filter matching user_can_view_challenge_content() for models
-    that point at a challenge (reels, feed posts, videos)."""
-    return (
-        Q(**{f'{prefix}challengeparticipant__user': user})
-        | Q(**{f'{prefix}gym__memberships__user': user})
+def participant_content_q(user, prefix='challenge__'):
+    """Content (feed posts) only the challenge's participants may see."""
+    return Q(**{f'{prefix}challengeparticipant__user': user})
+
+
+# A reel both sides opted in to share with the gym.
+SHARED_REEL_Q = Q(
+    share_with_gym=True,
+    challenge__open_to_gym=True,
+    challenge__gym__isnull=False,
+)
+
+
+def viewable_reels_q(user):
+    """Reels this user may receive at all (some may still arrive locked):
+    every reel in their own challenges, plus reels shared with their gym."""
+    return Q(challenge__challengeparticipant__user=user) | (
+        SHARED_REEL_Q & Q(challenge__gym__memberships__user=user)
     )
 
 
-def reels_locked_for(user, challenge):
-    """Post-to-unlock: competitors see others' reels only after posting their
-    own. Gym-member lurkers who never joined are not locked."""
-    return (
-        is_challenge_participant(user, challenge)
-        and not VictoryReel.objects.filter(challenge=challenge, user=user).exists()
-    )
+def is_shared_reel(reel):
+    return bool(reel.share_with_gym and is_open_to_gym(reel.challenge))
+
+
+def has_posted_today(user, challenge_id):
+    return VictoryReel.objects.filter(
+        challenge_id=challenge_id,
+        user=user,
+        created_at__date=timezone.localdate(),
+    ).exists()
+
+
+def reel_locked_for(user, reel, cache=None):
+    """Post-to-unlock, per day. Your own reels and shared reels are never
+    locked; anything else stays locked until you've posted in that challenge
+    today. `cache` (challenge_id -> posted today?) saves queries in lists."""
+    if reel.user_id == user.id or is_shared_reel(reel):
+        return False
+    if cache is None:
+        return not has_posted_today(user, reel.challenge_id)
+    if reel.challenge_id not in cache:
+        cache[reel.challenge_id] = has_posted_today(user, reel.challenge_id)
+    return not cache[reel.challenge_id]

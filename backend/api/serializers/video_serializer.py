@@ -17,7 +17,7 @@ class ChallengeVideoSerializer(serializers.ModelSerializer):
         model = ChallengeVideo
         fields = [
             'id', 'challenge', 'video_file', 'caption', 'detected_reps',
-            'claimed_reps', 'rep_timestamps', 'status', 'processed_file',
+            'claimed_reps', 'rep_timestamps', 'share_with_gym', 'status', 'processed_file',
             'processed_url', 'created_at'
         ]
         read_only_fields = ['id', 'user', 'status', 'processed_file', 'processed_url', 'created_at']

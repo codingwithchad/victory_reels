@@ -10,8 +10,8 @@ from api.serializers.challenge_serializers import VictoryReelSerializer, Victory
 from api.models.challenge import Challenge, ChallengeParticipant, VictoryReel
 from api.models.friendship import Friendship
 from api.views.visibility import (
-    reels_locked_for,
     user_can_view_challenge_content,
+    viewable_reels_q,
 )
 from django.db import models
 
@@ -24,8 +24,9 @@ def get_user_friends(user):
 
 class ChallengeVideoListView(generics.ListAPIView):
     """
-    API endpoint to retrieve all videos for a given challenge,
-    sorted by the latest uploads.
+    The requester's own uploads for a challenge (raw files and processing
+    state), newest first. Other people's attempts are only ever served as
+    Victory Reels, where post-to-unlock applies.
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ChallengeVideoSerializer
@@ -33,10 +34,11 @@ class ChallengeVideoListView(generics.ListAPIView):
     def get_queryset(self):
         challenge_id = self.kwargs.get('challenge_id')
         challenge = get_object_or_404(Challenge, id=challenge_id)
-        # Visibility rule: same challenge OR same gym.
         if not user_can_view_challenge_content(self.request.user, challenge):
-            raise PermissionDenied('Join the challenge or its gym to see these videos.')
-        return ChallengeVideo.objects.filter(challenge_id=challenge_id).order_by('-created_at')
+            raise PermissionDenied('Join the challenge to see these videos.')
+        return ChallengeVideo.objects.filter(
+            challenge_id=challenge_id, user=self.request.user
+        ).order_by('-created_at')
 
 
 class VictoryReelView(generics.ListCreateAPIView):
@@ -44,33 +46,27 @@ class VictoryReelView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        challenge_id = self.kwargs['challenge_id']
-        return VictoryReel.objects.filter(challenge_id=challenge_id).order_by('-created_at')
+        # Participants get every reel (locked until they post today); other
+        # gym members get only reels shared with the gym. See visibility.py.
+        return (
+            VictoryReel.objects.filter(challenge_id=self.kwargs['challenge_id'])
+            .filter(viewable_reels_q(self.request.user))
+            .distinct()
+            .select_related('user', 'challenge')
+            .order_by('-created_at')
+        )
 
     def list(self, request, *args, **kwargs):
         challenge = get_object_or_404(Challenge, id=self.kwargs['challenge_id'])
-        # Visibility rule: same challenge OR same gym.
         if not user_can_view_challenge_content(request.user, challenge):
-            raise PermissionDenied('Join the challenge or its gym to see these reels.')
+            raise PermissionDenied('Join the challenge to see these reels.')
 
         queryset = self.get_queryset()
-        # Post-to-unlock applies to competitors; gym-member lurkers who never
-        # joined the challenge see everything (that's the conversion funnel).
-        locked = reels_locked_for(request.user, challenge)
-
         page = self.paginate_queryset(queryset)
         if page is not None:
-            serializer = self.get_serializer(
-                page, many=True,
-                context={'request': request, 'locked': locked},
-            )
+            serializer = self.get_serializer(page, many=True)
             return self.get_paginated_response(serializer.data)
-
-        serializer = self.get_serializer(
-            queryset, many=True,
-            context={'request': request, 'locked': locked},
-        )
-        return Response(serializer.data)
+        return Response(self.get_serializer(queryset, many=True).data)
 
     def perform_create(self, serializer):
         challenge_id = self.kwargs.get('challenge_id')
