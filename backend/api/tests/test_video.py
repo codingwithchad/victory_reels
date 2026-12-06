@@ -2,7 +2,7 @@ from django.urls import reverse
 from rest_framework.test import APITestCase
 from rest_framework import status
 from django.core.files.uploadedfile import SimpleUploadedFile
-from api.models.video import ChallengeVideo
+from api.models.challenge import VictoryReel
 from unittest import mock
 from api.models.challenge import Challenge, ChallengeParticipant
 from django.contrib.auth import get_user_model
@@ -10,7 +10,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 import tempfile
 from datetime import date, time
 
-class ChallengeVideoUploadTest(APITestCase):
+class VictoryReelUploadTest(APITestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username='testuser', password='testpass')
         refresh = RefreshToken.for_user(self.user)
@@ -48,7 +48,7 @@ class ChallengeVideoUploadTest(APITestCase):
                 format='multipart'
             )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertTrue(ChallengeVideo.objects.filter(challenge=self.challenge, user=self.user).exists())
+        self.assertTrue(VictoryReel.objects.filter(challenge=self.challenge, user=self.user).exists())
 
 
     @mock.patch('api.views.video_upload_views.process_video')

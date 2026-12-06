@@ -56,7 +56,7 @@ class UserStatisticsView(APIView):
     def get(self, request):
         user = request.user
         # Count VictoryReels as workouts
-        total_workouts = VictoryReel.objects.filter(user=user).count()
+        total_workouts = VictoryReel.objects.posted().filter(user=user).count()
         # Count challenges participated in
         challenges_joined = ChallengeParticipant.objects.filter(user=user).count()
         # Streak: consecutive days the user logged reps across any challenge

@@ -3,18 +3,20 @@
 import json
 
 from rest_framework import serializers
-from api.models.video import ChallengeVideo
+from api.models.challenge import VictoryReel
 
 MAX_VIDEO_SIZE_BYTES = 500 * 1024 * 1024  # 500 MB
 ALLOWED_VIDEO_EXTENSIONS = ('.mp4', '.mov', '.avi', '.mkv')
 
 
-class ChallengeVideoSerializer(serializers.ModelSerializer):
+class VictoryReelUploadSerializer(serializers.ModelSerializer):
+    """An athlete's own attempt as uploaded: the raw file plus processing
+    state. Never used for other people's reels (VictoryReelSerializer)."""
     challenge = serializers.PrimaryKeyRelatedField(read_only=True)
     processed_url = serializers.SerializerMethodField()
 
     class Meta:
-        model = ChallengeVideo
+        model = VictoryReel
         fields = [
             'id', 'challenge', 'video_file', 'caption', 'detected_reps',
             'claimed_reps', 'rep_timestamps', 'share_with_gym', 'status', 'processed_file',

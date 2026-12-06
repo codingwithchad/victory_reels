@@ -134,13 +134,16 @@ class ChallengeParticipantSerializer(serializers.ModelSerializer):
 
 
 class VictoryReelSerializer(serializers.ModelSerializer):
+    """A posted reel as the feeds show it (read-only; reels are created by
+    uploading an attempt). `video` is the transcoded file the feed plays."""
     user = serializers.StringRelatedField(read_only=True)
+    video = serializers.FileField(source='processed_file', read_only=True)
     is_locked = serializers.SerializerMethodField()
 
     class Meta:
        model = VictoryReel
        fields = ['id', 'challenge', 'user', 'video', 'caption', 'detected_reps', 'claimed_reps', 'rep_timestamps', 'share_with_gym', 'created_at', 'is_locked']
-       read_only_fields = ['id', 'user', 'challenge', 'created_at']
+       read_only_fields = fields
 
     def get_is_locked(self, obj):
         # Post-to-unlock, per day (api/views/visibility.py). Locked unless it's
@@ -158,25 +161,6 @@ class VictoryReelSerializer(serializers.ModelSerializer):
                 data[field] = None
             data['rep_timestamps'] = []
         return data
-
-    def create(self, validated_data):
-        # Ensure 'challenge' is passed in context
-        challenge = validated_data.pop('challenge', None)
-        if not challenge:
-            raise serializers.ValidationError("Challenge context is missing.")
-        validated_data['challenge'] = challenge
-        return super().create(validated_data)
-
-    def validate_video(self, value):
-        allowed = ('.mp4', '.mov', '.avi', '.mkv')
-        if not value.name.lower().endswith(allowed):
-            raise serializers.ValidationError(
-                f'Unsupported video format. Allowed: {", ".join(allowed)}'
-            )
-        max_size = 500 * 1024 * 1024  # 500 MB
-        if value.size > max_size:
-            raise serializers.ValidationError('Video file too large. Maximum size is 500 MB.')
-        return value
 
 
 class RepLogSerializer(serializers.ModelSerializer):

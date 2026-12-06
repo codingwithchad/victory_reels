@@ -1,7 +1,8 @@
 import '../constants.dart';
 
 class VictoryReel {
-  final int id;
+  /// UUID. The same id as the upload that became this reel.
+  final String id;
   final String user;
   final String videoUrl;
   final String? caption;
@@ -31,7 +32,7 @@ class VictoryReel {
   });
 
   factory VictoryReel.fromJson(Map<String, dynamic> json) => VictoryReel(
-        id: json['id'],
+        id: json['id'].toString(),
         user: json['user'],
         // Locked reels arrive without a video (the server withholds it).
         videoUrl: json['video'] == null

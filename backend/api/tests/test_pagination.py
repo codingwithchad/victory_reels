@@ -98,8 +98,8 @@ class ListViewInheritanceTest(SimpleTestCase):
     def test_challenge_video_list_is_list_api_view(self):
         self._assert_has_list_view('challenge_video_views.py', 'generics.ListAPIView')
 
-    def test_victory_reel_view_is_list_create_api_view(self):
-        self._assert_has_list_view('challenge_video_views.py', 'generics.ListCreateAPIView')
+    def test_victory_reel_view_is_read_only_list_view(self):
+        self._assert_has_list_view('challenge_video_views.py', 'class VictoryReelView(generics.ListAPIView)')
 
     def test_friends_challenge_feed_is_list_api_view(self):
         self._assert_has_list_view('friend_feed_views.py', 'ListAPIView')

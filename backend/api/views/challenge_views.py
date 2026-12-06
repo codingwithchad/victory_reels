@@ -163,7 +163,7 @@ class ChallengeLeaderboardView(APIView):
         leaderboard = []
         for p in participants:
             # Score based on VictoryReels count (100 pts per reel)
-            score = VictoryReel.objects.filter(
+            score = VictoryReel.objects.posted().filter(
                 challenge_id=challenge_id, user=p.user
             ).count() * 100
             leaderboard.append({

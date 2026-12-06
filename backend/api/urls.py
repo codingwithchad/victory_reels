@@ -23,8 +23,8 @@ from api.views.friend_request_views import (
     RemoveFriendView,
     SearchFriendsView,
 )
-from api.views.video_upload_views import ChallengeVideoUploadView, VideoStatusView
-from api.views.challenge_video_views import ChallengeVideoListView, VictoryReelView
+from api.views.video_upload_views import VictoryReelUploadView, VideoStatusView
+from api.views.challenge_video_views import MyChallengeUploadsView, VictoryReelView
 from api.views.friend_feed_views import FriendsChallengeFeedView, FriendsVictoryReelsView
 from api.views.rep_log_views import LogRepsView, MyProgressView
 from api.views.password_reset_views import ForgotPasswordView, ResetPasswordView
@@ -76,9 +76,9 @@ urlpatterns = [
     path('challenges/<uuid:challenge_id>/log-reps/', LogRepsView.as_view(), name='challenge-log-reps'),
     path('challenges/<uuid:challenge_id>/my-progress/', MyProgressView.as_view(), name='challenge-my-progress'),
     path('challenges/<uuid:challenge_id>/feed/', ChallengeFeedView.as_view(), name='challenge-feed'),
-    path('challenges/<uuid:challenge_id>/upload/', ChallengeVideoUploadView.as_view(), name='challenge-video-upload'),
+    path('challenges/<uuid:challenge_id>/upload/', VictoryReelUploadView.as_view(), name='challenge-video-upload'),
     path('challenges/videos/<uuid:video_id>/status/', VideoStatusView.as_view(), name='video-status'),
-    path('challenges/<uuid:challenge_id>/videos/', ChallengeVideoListView.as_view(), name='challenge-video-list'),
+    path('challenges/<uuid:challenge_id>/videos/', MyChallengeUploadsView.as_view(), name='challenge-video-list'),
     path('challenges/<uuid:challenge_id>/victory-reels/', VictoryReelView.as_view(), name='victory-reels'),
 
     path('friends/request/', SendFriendRequestView.as_view(), name='send_friend_request'),

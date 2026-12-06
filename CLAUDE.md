@@ -41,15 +41,17 @@ Design context: `docs/REP_COUNTING_DECISION.md` (why counting is on-device),
 
 - JWT auth (`rest_framework_simplejwt`); default permission `IsAuthenticated`.
 - Models (`api/models/`): UserProfile, Challenge, ChallengeParticipant, ChallengeFeed,
-  ChallengeInvite, RepLog, VictoryReel, FeedVisibility, Accomplishment, ChallengeVideo,
+  ChallengeInvite, RepLog, VictoryReel, FeedVisibility, Accomplishment,
   FriendRequest, Friendship, Gym, GymMembership, OnboardingSession, OnboardingProfile,
   DeviceToken, Notification.
 - Views by feature in `api/views/`, serializers in `api/serializers/`.
 - Onboarding uses temporary session IDs; finalize only *creates* new users.
 - Challenges: rep-based (pushups/squats) and time-based (plank via `attempt_seconds`);
-  `duration` is the challenge length in days. Videos carry `detected_reps` (on-device
+  `duration` is the challenge length in days. Reels carry `detected_reps` (on-device
   auto count), `claimed_reps` (athlete-entered), and `rep_timestamps`.
-- Uploads → Celery task → video processor → VictoryReel.
+- One `VictoryReel` row per attempt, from upload to feed: upload creates it (PROCESSING)
+  → Celery task → video processor → PROCESSED. Only `VictoryReel.objects.posted()`
+  (PROCESSED) reels reach feeds, unlocks, scores and stats; `viewable_reels_q` enforces it.
 - Friends system exists in the API but is hidden in the app (gym is the social unit).
 - Push via FCM (`FCM_CREDENTIALS_FILE`); media on local disk or S3-compatible storage.
 

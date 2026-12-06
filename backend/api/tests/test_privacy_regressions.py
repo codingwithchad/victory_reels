@@ -22,6 +22,14 @@ User = get_user_model()
 STRONG_PW = 'c0rrect-Horse-battery!'
 
 
+def _posted_reel(challenge, user, path, **kw):
+    """A reel that has finished processing, as the feeds see it."""
+    return VictoryReel.objects.create(
+        challenge=challenge, user=user, video_file=path, processed_file=path,
+        status=VictoryReel.STATUS_PROCESSED, **kw,
+    )
+
+
 def _auth(client, user):
     client.credentials(
         HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(user).access_token}'
@@ -101,8 +109,7 @@ class ChallengeVisibilityTest(APITestCase):
 
         self.gym_challenge = _challenge(self.owner, gym=self.gym, title='Gym only')
         ChallengeParticipant.objects.create(user=self.owner, challenge=self.gym_challenge)
-        VictoryReel.objects.create(challenge=self.gym_challenge, user=self.owner,
-                                   video='victory_reels/owner.mp4', caption='mine')
+        _posted_reel(self.gym_challenge, self.owner, 'victory_reels/owner.mp4', caption='mine')
 
     def test_outsider_cannot_see_gym_challenge_detail_or_reels(self):
         _auth(self.client, self.outsider)
@@ -159,9 +166,8 @@ class PostToUnlockTest(APITestCase):
         self.challenge = _challenge(self.poster)
         for u in (self.poster, self.lurker):
             ChallengeParticipant.objects.create(user=u, challenge=self.challenge)
-        VictoryReel.objects.create(challenge=self.challenge, user=self.poster,
-                                   video='victory_reels/p.mp4', caption='secret',
-                                   detected_reps=30, rep_timestamps=[1.0, 2.0])
+        _posted_reel(self.challenge, self.poster, 'victory_reels/p.mp4', caption='secret',
+                     detected_reps=30, rep_timestamps=[1.0, 2.0])
 
     def _assert_locked(self, reel):
         self.assertTrue(reel['is_locked'])
@@ -181,8 +187,7 @@ class PostToUnlockTest(APITestCase):
         self._assert_locked(resp.data['victory_reels'][0])
 
     def test_unlocks_after_posting(self):
-        VictoryReel.objects.create(challenge=self.challenge, user=self.lurker,
-                                   video='victory_reels/l.mp4')
+        _posted_reel(self.challenge, self.lurker, 'victory_reels/l.mp4')
         _auth(self.client, self.lurker)
         resp = self.client.get(reverse('victory-reels', args=[self.challenge.id]))
         others = [r for r in resp.data['results'] if r['user'] == 'poster']
@@ -192,8 +197,7 @@ class PostToUnlockTest(APITestCase):
 
     def test_unlock_is_per_day(self):
         """Yesterday's post doesn't unlock today's feed (BeReal-style)."""
-        mine = VictoryReel.objects.create(challenge=self.challenge, user=self.lurker,
-                                          video='victory_reels/l.mp4')
+        mine = _posted_reel(self.challenge, self.lurker, 'victory_reels/l.mp4')
         VictoryReel.objects.filter(pk=mine.pk).update(
             created_at=timezone.now() - timedelta(days=1))
         _auth(self.client, self.lurker)
@@ -207,9 +211,8 @@ class PostToUnlockTest(APITestCase):
         self.assertFalse(resp.data['results'][0]['is_locked'])
 
     def test_raw_video_list_only_returns_own_uploads(self):
-        from api.models.video import ChallengeVideo
-        ChallengeVideo.objects.create(challenge=self.challenge, user=self.poster,
-                                      video_file='victory_reels/p_raw.mp4')
+        VictoryReel.objects.create(challenge=self.challenge, user=self.poster,
+                                   video_file='victory_reels/p_raw.mp4')
         _auth(self.client, self.lurker)
         resp = self.client.get(reverse('challenge-video-list', args=[self.challenge.id]))
         self.assertEqual(resp.status_code, 200)
@@ -234,9 +237,8 @@ class ShareWithGymTest(APITestCase):
         challenge = _challenge(self.coach, gym=self.gym, open_to_gym=open_to_gym)
         for u in (self.coach, self.athlete, self.rookie):
             ChallengeParticipant.objects.create(user=u, challenge=challenge)
-        VictoryReel.objects.create(challenge=challenge, user=self.athlete,
-                                   video='victory_reels/a.mp4', caption='shared?',
-                                   share_with_gym=share)
+        _posted_reel(challenge, self.athlete, 'victory_reels/a.mp4', caption='shared?',
+                     share_with_gym=share)
         return challenge
 
     def _reels(self, user, challenge):
@@ -290,3 +292,65 @@ class ShareWithGymTest(APITestCase):
         }, format='json')
         self.assertEqual(resp.status_code, 400)
         self.assertIn('open_to_gym', resp.data)
+
+
+class UnprocessedUploadsStayOutOfFeedsTest(APITestCase):
+    """An upload and its reel are one row. Until processing succeeds the row
+    is the uploader's alone: no feed shows it, it doesn't unlock anything, and
+    it doesn't score. A failed upload never becomes a reel."""
+
+    def setUp(self):
+        self.coach = User.objects.create_user('coach3', password='x')
+        self.athlete = User.objects.create_user('athlete3', password='x')
+        self.teammate = User.objects.create_user('teammate3', password='x')
+        self.gym = Gym.objects.create(name='Box', owner=self.coach)
+        for u in (self.coach, self.athlete, self.teammate):
+            GymMembership.objects.create(gym=self.gym, user=u)
+        # Both opt-ins set, so only the status can keep these out of feeds.
+        self.challenge = _challenge(self.coach, gym=self.gym, open_to_gym=True)
+        for u in (self.athlete, self.teammate):
+            ChallengeParticipant.objects.create(user=u, challenge=self.challenge)
+        for status in (VictoryReel.STATUS_UPLOADED, VictoryReel.STATUS_PROCESSING,
+                       VictoryReel.STATUS_FAILED):
+            VictoryReel.objects.create(
+                challenge=self.challenge, user=self.athlete, status=status,
+                video_file=f'victory_reels/{status}.mp4', share_with_gym=True,
+            )
+
+    def _feeds(self, user):
+        _auth(self.client, user)
+        return (
+            self.client.get(reverse('victory-reels', args=[self.challenge.id])).data['results'],
+            self.client.get(reverse('gym-victory-reels', args=[self.gym.id])).data['results'],
+            self.client.get(reverse('challenge-detail', args=[self.challenge.id])).data['victory_reels'],
+        )
+
+    def test_unprocessed_uploads_are_in_no_feed(self):
+        for user in (self.athlete, self.teammate, self.coach):
+            for feed in self._feeds(user):
+                self.assertEqual(feed, [])
+
+    def test_unprocessed_upload_does_not_unlock_the_feed(self):
+        _posted_reel(self.challenge, self.teammate, 'victory_reels/t.mp4')
+        _auth(self.client, self.athlete)
+        resp = self.client.get(reverse('victory-reels', args=[self.challenge.id]))
+        self.assertTrue(resp.data['results'][0]['is_locked'])
+
+    def test_unprocessed_uploads_do_not_score(self):
+        _auth(self.client, self.teammate)
+        resp = self.client.get(reverse('challenge-leaderboard', args=[self.challenge.id]))
+        scores = {row['username']: row['score'] for row in resp.data}
+        self.assertEqual(scores['athlete3'], '0 pts')
+
+    def test_owner_still_sees_their_uploads_and_status(self):
+        _auth(self.client, self.athlete)
+        resp = self.client.get(reverse('challenge-video-list', args=[self.challenge.id]))
+        self.assertEqual(len(resp.data['results']), 3)
+
+    def test_reels_cannot_be_created_without_an_upload(self):
+        # The feed endpoint is read-only; the only way in is the upload, which
+        # goes through processing.
+        _auth(self.client, self.athlete)
+        resp = self.client.post(reverse('victory-reels', args=[self.challenge.id]),
+                                {'caption': 'skip the line'})
+        self.assertEqual(resp.status_code, 405)

@@ -42,14 +42,15 @@ def _save_processed_file(video, processed_rel):
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=30)
 def process_video(self, video_id, challenge_id, video_path, filename):
-    """Send the raw video to the video processor and update ChallengeVideo on completion."""
-    from api.models.video import ChallengeVideo
+    """Send the raw upload to the video processor. On success the same row
+    becomes a posted reel (status PROCESSED) and friends are notified."""
     from api.models.challenge import VictoryReel
+    from api.notifications import notify_reel_posted
 
     try:
-        video = ChallengeVideo.objects.get(pk=video_id)
-    except ChallengeVideo.DoesNotExist:
-        logger.error("process_video: ChallengeVideo %s not found", video_id)
+        video = VictoryReel.objects.get(pk=video_id)
+    except VictoryReel.DoesNotExist:
+        logger.error("process_video: VictoryReel %s not found", video_id)
         return
 
     video_path = _windows_to_wsl_path(video_path)
@@ -69,19 +70,8 @@ def process_video(self, video_id, challenge_id, video_path, filename):
             raise ValueError("Missing 'processed_path' in processor response")
 
         _save_processed_file(video, processed_rel)
-        video.status = ChallengeVideo.STATUS_PROCESSED
+        video.status = VictoryReel.STATUS_PROCESSED
         video.save(update_fields=['processed_file', 'status'])
-
-        VictoryReel.objects.create(
-            challenge=video.challenge,
-            user=video.user,
-            video=video.processed_file,
-            caption=video.caption,
-            detected_reps=video.detected_reps,
-            claimed_reps=video.claimed_reps,
-            rep_timestamps=video.rep_timestamps,
-            share_with_gym=video.share_with_gym,
-        )
         logger.info("process_video: video %s processed successfully", video_id)
 
     except Exception as exc:
@@ -89,5 +79,13 @@ def process_video(self, video_id, challenge_id, video_path, filename):
         try:
             raise self.retry(exc=exc)
         except self.MaxRetriesExceededError:
-            video.status = ChallengeVideo.STATUS_FAILED
+            video.status = VictoryReel.STATUS_FAILED
             video.save(update_fields=['status'])
+        return
+
+    # Outside the retry block: a notification problem must never re-run the
+    # transcode.
+    try:
+        notify_reel_posted(video)
+    except Exception as exc:
+        logger.error("process_video: notifying for %s failed: %s", video_id, exc)

@@ -1,8 +1,8 @@
 """
 Tests for Task 1 serializer validation:
 - ChallengeSerializer: date ordering, rep count and participant bounds
-- ChallengeVideoSerializer: file extension and size limits
-- VictoryReelSerializer: file extension and size limits
+- VictoryReelUploadSerializer: file extension and size limits
+- VictoryReelSerializer: read-only (reels are only created by uploading)
 """
 from datetime import date, time
 from unittest.mock import MagicMock
@@ -11,7 +11,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.exceptions import ValidationError
 
 from api.serializers.challenge_serializers import ChallengeSerializer, VictoryReelSerializer
-from api.serializers.video_serializer import ChallengeVideoSerializer
+from api.serializers.video_serializer import VictoryReelUploadSerializer
 
 
 # ---------------------------------------------------------------------------
@@ -103,13 +103,13 @@ class ChallengeSerializerValidationTest(SimpleTestCase):
 
 
 # ---------------------------------------------------------------------------
-# ChallengeVideoSerializer — video_file field
+# VictoryReelUploadSerializer — video_file field
 # ---------------------------------------------------------------------------
 
-class ChallengeVideoSerializerValidationTest(SimpleTestCase):
+class VictoryReelUploadSerializerValidationTest(SimpleTestCase):
     def _call_validate(self, filename, size_bytes=1024):
         f = _make_file(filename, size_bytes)
-        s = ChallengeVideoSerializer()
+        s = VictoryReelUploadSerializer()
         return s.validate_video_file(f)
 
     def test_mp4_accepted(self):
@@ -153,38 +153,16 @@ class ChallengeVideoSerializerValidationTest(SimpleTestCase):
 
 
 # ---------------------------------------------------------------------------
-# VictoryReelSerializer — video field
+# VictoryReelSerializer — the feed's view of a reel, read-only
 # ---------------------------------------------------------------------------
 
-class VictoryReelSerializerValidationTest(SimpleTestCase):
-    def _call_validate(self, filename, size_bytes=1024):
-        f = _make_file(filename, size_bytes)
-        mock_request = MagicMock()
-        mock_request.user = MagicMock()
-        s = VictoryReelSerializer(context={'request': mock_request})
-        return s.validate_video(f)
+class VictoryReelSerializerReadOnlyTest(SimpleTestCase):
+    def test_every_field_is_read_only(self):
+        # Reels enter the system only through an upload, which goes through
+        # processing. The feed serializer must not accept writes.
+        fields = VictoryReelSerializer().fields
+        writable = [name for name, f in fields.items() if not f.read_only]
+        self.assertEqual(writable, [])
 
-    def test_mp4_accepted(self):
-        result = self._call_validate('reel.mp4')
-        self.assertIsNotNone(result)
-
-    def test_mov_accepted(self):
-        result = self._call_validate('reel.mov')
-        self.assertIsNotNone(result)
-
-    def test_pdf_rejected(self):
-        with self.assertRaises(ValidationError):
-            self._call_validate('document.pdf')
-
-    def test_no_extension_rejected(self):
-        with self.assertRaises(ValidationError):
-            self._call_validate('noextension')
-
-    def test_file_over_500mb_rejected(self):
-        over_limit = 501 * 1024 * 1024
-        with self.assertRaises(ValidationError):
-            self._call_validate('huge.mp4', size_bytes=over_limit)
-
-    def test_file_under_limit_accepted(self):
-        result = self._call_validate('small.mp4', size_bytes=10 * 1024 * 1024)
-        self.assertIsNotNone(result)
+    def test_video_is_the_transcoded_file(self):
+        self.assertEqual(VictoryReelSerializer().fields['video'].source, 'processed_file')

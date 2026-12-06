@@ -5,6 +5,15 @@ from datetime import date
 from api.models.challenge import Challenge, ChallengeFeed, ChallengeParticipant, VictoryReel
 from api.models.friendship import Friendship
 
+
+def _posted_reel(challenge, user, path, **kw):
+    """A reel that has finished processing, as the feeds see it."""
+    return VictoryReel.objects.create(
+        challenge=challenge, user=user, video_file=path, processed_file=path,
+        status=VictoryReel.STATUS_PROCESSED, **kw,
+    )
+
+
 User = get_user_model()
 
 class FriendFeedTests(APITestCase):
@@ -57,15 +66,9 @@ class FriendFeedTests(APITestCase):
         )
 
         # Create victory reels
-        VictoryReel.objects.create(
-            challenge=self.challenge, user=self.user2, video="video1.mp4", caption="User2's victory reel"
-        )
-        VictoryReel.objects.create(
-            challenge=self.challenge, user=self.user3, video="video2.mp4", caption="User3's victory reel"
-        )
-        VictoryReel.objects.create(
-            challenge=self.private_challenge, user=self.user2, video="video3.mp4", caption="private"
-        )
+        _posted_reel(self.challenge, self.user2, "video1.mp4", caption="User2's victory reel")
+        _posted_reel(self.challenge, self.user3, "video2.mp4", caption="User3's victory reel")
+        _posted_reel(self.private_challenge, self.user2, "video3.mp4", caption="private")
         ChallengeFeed.objects.create(
             challenge=self.private_challenge, user=self.user2, caption="private"
         )

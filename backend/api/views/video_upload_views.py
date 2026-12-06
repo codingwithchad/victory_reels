@@ -8,17 +8,18 @@ from rest_framework.views import APIView
 
 from rest_framework.exceptions import PermissionDenied
 
-from api.models.challenge import Challenge
-from api.models.video import ChallengeVideo
+from api.models.challenge import Challenge, VictoryReel
 from api.views.visibility import is_challenge_participant
-from api.serializers.video_serializer import ChallengeVideoSerializer
+from api.serializers.video_serializer import VictoryReelUploadSerializer
 from api.tasks import process_video
 
 logger = logging.getLogger(__name__)
 
 
-class ChallengeVideoUploadView(generics.CreateAPIView):
-    serializer_class = ChallengeVideoSerializer
+class VictoryReelUploadView(generics.CreateAPIView):
+    """Upload an attempt. It becomes a Victory Reel in the feed once the
+    worker has transcoded it (status PROCESSED)."""
+    serializer_class = VictoryReelUploadSerializer
     permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser]
 
@@ -28,7 +29,7 @@ class ChallengeVideoUploadView(generics.CreateAPIView):
         if not is_challenge_participant(self.request.user, challenge):
             raise PermissionDenied('Join the challenge before uploading an attempt.')
         self.video = serializer.save(user=self.request.user, challenge=challenge)
-        self.video.status = ChallengeVideo.STATUS_PROCESSING
+        self.video.status = VictoryReel.STATUS_PROCESSING
         self.video.save(update_fields=['status'])
 
         # Dispatch async — returns immediately
@@ -45,7 +46,7 @@ class ChallengeVideoUploadView(generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
         self.perform_create(serializer)
         headers = self.get_success_headers(serializer.data)
-        output = ChallengeVideoSerializer(self.video, context={'request': request})
+        output = VictoryReelUploadSerializer(self.video, context={'request': request})
         return Response(output.data, status=status.HTTP_201_CREATED, headers=headers)
 
 
@@ -54,7 +55,7 @@ class VideoStatusView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, video_id):
-        video = get_object_or_404(ChallengeVideo, pk=video_id, user=request.user)
+        video = get_object_or_404(VictoryReel, pk=video_id, user=request.user)
         return Response({
             'video_id': str(video.id),
             'status': video.status,

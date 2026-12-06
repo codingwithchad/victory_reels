@@ -6,7 +6,7 @@ Tests for Task 10: Push notifications via Firebase (FCM)
 - POST /api/notifications/read-all/
 - Signal: FriendRequest → Notification created
 - Signal: ChallengeInvite → Notification created
-- Signal: VictoryReel → friends' Notifications created
+- Reel posted (processing done) → friends' Notifications created; upload alone → none
 - send_push skips FCM when FCM_CREDENTIALS_FILE is unset (no-op FCM, still stores record)
 """
 from datetime import date, timedelta
@@ -23,6 +23,16 @@ from api.models.notification import DeviceToken, Notification
 from api.models.challenge import Challenge, ChallengeInvite, ChallengeParticipant, VictoryReel
 from api.models.friendrequest import FriendRequest
 from api.models.friendship import Friendship
+from api.notifications import notify_reel_posted
+
+
+def _posted_reel(challenge, user, path, **kw):
+    """A reel that has finished processing, as the feeds see it."""
+    return VictoryReel.objects.create(
+        challenge=challenge, user=user, video_file=path, processed_file=path,
+        status=VictoryReel.STATUS_PROCESSED, **kw,
+    )
+
 
 User = get_user_model()
 
@@ -201,7 +211,22 @@ class ChallengeInviteSignalTest(APITestCase):
         self.assertIn(challenge.title, notif.body)
 
 
-class VictoryReelSignalTest(APITestCase):
+class VictoryReelPostedNotificationTest(APITestCase):
+    def test_upload_alone_notifies_nobody(self):
+        # The row exists from the moment of upload; friends hear about it only
+        # once it's processed (api/tasks.py calls notify_reel_posted).
+        poster = User.objects.create_user(username='k1', password='pass')
+        friend = User.objects.create_user(username='k2', password='pass')
+        Friendship.objects.create(user1=poster, user2=friend)
+        challenge = _make_challenge(poster)
+        for u in (poster, friend):
+            ChallengeParticipant.objects.create(user=u, challenge=challenge)
+        VictoryReel.objects.create(challenge=challenge, user=poster,
+                                   video_file='victory_reels/raw.mp4')
+        self.assertFalse(
+            Notification.objects.filter(user=friend, notification_type='victory_reel').exists()
+        )
+
     def test_friends_notified_on_victory_reel(self):
         poster = User.objects.create_user(username='j1', password='pass')
         friend1 = User.objects.create_user(username='j2', password='pass')
@@ -216,10 +241,8 @@ class VictoryReelSignalTest(APITestCase):
         challenge = _make_challenge(poster)
         for u in (poster, friend1, friend2):
             ChallengeParticipant.objects.create(user=u, challenge=challenge)
-        VictoryReel.objects.create(
-            challenge=challenge, user=poster,
-            video='victory_reels/fake.mp4', caption='',
-        )
+        reel = _posted_reel(challenge, poster, 'victory_reels/fake.mp4', caption='')
+        notify_reel_posted(reel)
 
         self.assertTrue(
             Notification.objects.filter(user=friend1, notification_type='victory_reel').exists()

@@ -133,12 +133,13 @@ def on_challenge_invite(sender, instance, created, **kwargs):
     )
 
 
-@receiver(post_save, sender='api.VictoryReel')
-def on_victory_reel(sender, instance, created, **kwargs):
-    """Notify the uploader's friends when they post a Victory Reel."""
-    if not created:
-        return
+def notify_reel_posted(instance):
+    """Notify the uploader's friends that a Victory Reel was posted.
 
+    Called by the worker when processing succeeds (api/tasks.py), not from a
+    post_save signal: the row exists from the moment of upload, but it only
+    becomes a posted reel once it's processed.
+    """
     from api.models.friendship import Friendship
 
     # Friendship stores the pair as user1/user2 (either order)

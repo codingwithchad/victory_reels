@@ -6,7 +6,9 @@
 #   1. Only the challenge's participants see its content.
 #   2. A participant sees other people's reels only after posting their own
 #      reel *today*. Until then those reels arrive locked: no video, caption
-#      or counts (see VictoryReelSerializer).
+#      or counts (see VictoryReelSerializer). A reel counts as posted once it
+#      has finished processing (VictoryReel.objects.posted()); uploads still
+#      processing, or failed, never appear in anyone's feed.
 #   3. Opening up is opt-in on both sides. The challenge's creator (the coach)
 #      can mark a gym challenge `open_to_gym`, and each athlete can mark a reel
 #      `share_with_gym`. Only when BOTH are set is that reel visible, unlocked,
@@ -79,9 +81,12 @@ SHARED_REEL_Q = Q(
 
 def viewable_reels_q(user):
     """Reels this user may receive at all (some may still arrive locked):
-    every reel in their own challenges, plus reels shared with their gym."""
-    return Q(challenge__challengeparticipant__user=user) | (
-        SHARED_REEL_Q & Q(challenge__gym__memberships__user=user)
+    every posted reel in their own challenges, plus posted reels shared with
+    their gym. Uploads still processing, or failed, are never in a feed."""
+    posted = Q(status=VictoryReel.STATUS_PROCESSED)
+    return posted & (
+        Q(challenge__challengeparticipant__user=user)
+        | (SHARED_REEL_Q & Q(challenge__gym__memberships__user=user))
     )
 
 
@@ -90,7 +95,7 @@ def is_shared_reel(reel):
 
 
 def has_posted_today(user, challenge_id):
-    return VictoryReel.objects.filter(
+    return VictoryReel.objects.posted().filter(
         challenge_id=challenge_id,
         user=user,
         created_at__date=timezone.localdate(),

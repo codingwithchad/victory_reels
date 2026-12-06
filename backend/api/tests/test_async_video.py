@@ -16,7 +16,7 @@ from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from api.models.challenge import Challenge, ChallengeParticipant
-from api.models.video import ChallengeVideo
+from api.models.challenge import VictoryReel
 
 User = get_user_model()
 
@@ -71,7 +71,7 @@ class VideoUploadReturnsImmediatelyTest(APITestCase):
             format='multipart',
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['status'], ChallengeVideo.STATUS_PROCESSING)
+        self.assertEqual(response.data['status'], VictoryReel.STATUS_PROCESSING)
 
     @patch('api.views.video_upload_views.process_video')
     def test_upload_response_includes_video_id(self, mock_task):
@@ -91,8 +91,8 @@ class VideoStatusViewTest(APITestCase):
         _auth_client(self.client, self.user)
         self.challenge = _make_challenge(self.user)
 
-    def _create_video(self, status_val=ChallengeVideo.STATUS_PROCESSING):
-        video = ChallengeVideo(
+    def _create_video(self, status_val=VictoryReel.STATUS_PROCESSING):
+        video = VictoryReel(
             challenge=self.challenge,
             user=self.user,
             caption='test',
@@ -102,18 +102,18 @@ class VideoStatusViewTest(APITestCase):
         return video
 
     def test_status_returns_processing(self):
-        video = self._create_video(ChallengeVideo.STATUS_PROCESSING)
+        video = self._create_video(VictoryReel.STATUS_PROCESSING)
         url = reverse('video-status', args=[video.id])
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['status'], ChallengeVideo.STATUS_PROCESSING)
+        self.assertEqual(response.data['status'], VictoryReel.STATUS_PROCESSING)
 
     def test_status_returns_processed(self):
-        video = self._create_video(ChallengeVideo.STATUS_PROCESSED)
+        video = self._create_video(VictoryReel.STATUS_PROCESSED)
         url = reverse('video-status', args=[video.id])
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['status'], ChallengeVideo.STATUS_PROCESSED)
+        self.assertEqual(response.data['status'], VictoryReel.STATUS_PROCESSED)
 
     def test_status_returns_404_for_other_user(self):
         """Users can only poll their own videos."""
@@ -135,11 +135,11 @@ class ProcessVideoTaskTest(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(username='taskuser', password='pass')
         self.challenge = _make_challenge(self.user)
-        self.video = ChallengeVideo(
+        self.video = VictoryReel(
             challenge=self.challenge,
             user=self.user,
             caption='',
-            status=ChallengeVideo.STATUS_PROCESSING,
+            status=VictoryReel.STATUS_PROCESSING,
         )
         self.video.video_file.save('task_test.mp4', ContentFile(b'fake'), save=True)
 
@@ -158,7 +158,42 @@ class ProcessVideoTaskTest(APITestCase):
             self.video.video_file.name,
         )
         self.video.refresh_from_db()
-        self.assertEqual(self.video.status, ChallengeVideo.STATUS_PROCESSED)
+        self.assertEqual(self.video.status, VictoryReel.STATUS_PROCESSED)
+
+    @patch('api.notifications.notify_reel_posted')
+    @patch('api.tasks.requests.post')
+    def test_success_posts_the_same_row_and_notifies(self, mock_post, mock_notify):
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {'processed_path': 'processed_videos/out.mp4'}
+        mock_resp.raise_for_status = MagicMock()
+        mock_post.return_value = mock_resp
+
+        from api.tasks import process_video
+        process_video(
+            str(self.video.id),
+            str(self.challenge.id),
+            self.video.video_file.path,
+            self.video.video_file.name,
+        )
+        # One attempt, one row: processing updates it rather than copying it.
+        self.assertEqual(VictoryReel.objects.filter(user=self.user).count(), 1)
+        self.assertEqual(VictoryReel.objects.posted().get().pk, self.video.pk)
+        mock_notify.assert_called_once()
+        self.assertEqual(mock_notify.call_args.args[0].pk, self.video.pk)
+
+    @patch('api.notifications.notify_reel_posted')
+    @patch('api.tasks.requests.post', side_effect=Exception('timeout'))
+    def test_failure_notifies_nobody(self, _mock_post, mock_notify):
+        from api.tasks import process_video
+        with patch.object(process_video, 'retry', side_effect=process_video.MaxRetriesExceededError()):
+            process_video(
+                str(self.video.id),
+                str(self.challenge.id),
+                self.video.video_file.path,
+                self.video.video_file.name,
+            )
+        mock_notify.assert_not_called()
+        self.assertFalse(VictoryReel.objects.posted().exists())
 
     @patch('api.tasks.requests.post', side_effect=Exception('timeout'))
     def test_task_marks_failed_after_max_retries(self, _mock_post):
@@ -173,4 +208,4 @@ class ProcessVideoTaskTest(APITestCase):
                 self.video.video_file.name,
             )
         self.video.refresh_from_db()
-        self.assertEqual(self.video.status, ChallengeVideo.STATUS_FAILED)
+        self.assertEqual(self.video.status, VictoryReel.STATUS_FAILED)

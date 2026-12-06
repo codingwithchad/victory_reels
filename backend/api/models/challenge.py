@@ -82,14 +82,38 @@ class ChallengeFeed(models.Model):
         return f"{self.user.username} in {self.challenge.title}"
 
 
+class VictoryReelQuerySet(models.QuerySet):
+    def posted(self):
+        """Reels that finished processing: the only ones feeds, unlocks,
+        scores and stats count. Uploads still processing (or failed) are
+        visible only to their owner, through the upload status endpoints."""
+        return self.filter(status=VictoryReel.STATUS_PROCESSED)
+
+
 class VictoryReel(models.Model):
     """
-    Represents a video uploaded by a user as part of the Victory Reels feature.
+    One attempt at a challenge, from upload to the feed. A single row moves
+    through `status`: UPLOADED -> PROCESSING -> PROCESSED (posted) or FAILED.
     """
+    STATUS_UPLOADED = 'UPLOADED'
+    STATUS_PROCESSING = 'PROCESSING'
+    STATUS_PROCESSED = 'PROCESSED'
+    STATUS_FAILED = 'FAILED'
+    STATUS_CHOICES = [
+        (STATUS_UPLOADED, 'Uploaded'),
+        (STATUS_PROCESSING, 'Processing'),
+        (STATUS_PROCESSED, 'Processed'),
+        (STATUS_FAILED, 'Failed'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     challenge = models.ForeignKey(Challenge, on_delete=models.CASCADE, related_name="victory_reels")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    video = models.FileField(upload_to="victory_reels/")
-    caption = models.TextField(blank=True, null=True)
+    # The upload as the phone sent it, and the transcoded copy the feed plays.
+    video_file = models.FileField(upload_to='victory_reels/')
+    processed_file = models.FileField(upload_to='processed_videos/', blank=True, null=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_UPLOADED)
+    caption = models.CharField(max_length=255, blank=True, null=True)
     # On-device auto count: reps for Pushups/Squats, hold seconds for Plank.
     detected_reps = models.PositiveIntegerField(null=True, blank=True)
     # Athlete's own count, entered before upload (prefilled from detected_reps
@@ -102,6 +126,8 @@ class VictoryReel(models.Model):
     # effect when the challenge is open_to_gym (see api/views/visibility.py).
     share_with_gym = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = VictoryReelQuerySet.as_manager()
 
     def __str__(self):
         return f"{self.user.username}'s Victory Reel for {self.challenge.title}"
