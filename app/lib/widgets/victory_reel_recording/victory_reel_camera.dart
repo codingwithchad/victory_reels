@@ -8,6 +8,7 @@ import 'countdown_timer.dart';
 import 'recording_button.dart';
 import 'package:flutter/services.dart';
 
+import 'package:victoryreelsapp/services/camera_perf.dart';
 import 'package:victoryreelsapp/services/cue_player.dart';
 import 'package:victoryreelsapp/services/exercise_tracker.dart';
 import 'package:victoryreelsapp/services/recording_settings.dart';
@@ -79,6 +80,12 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
   GaugeReading? _gauge;
   CuePlayer? _cues;
 
+  // Developer performance readout (Profile → Recording). Off by default.
+  CameraPerfMeter? _perf;
+  final Stopwatch _perfClock = Stopwatch();
+  Timer? _perfTimer;
+  String _camerasOffered = '';
+
   static const _orientations = {
     DeviceOrientation.portraitUp: 0,
     DeviceOrientation.landscapeLeft: 90,
@@ -118,6 +125,10 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
   Future<void> _initializeCamera() async {
     try {
       final cameras = await availableCameras();
+      // For the performance readout: which lenses the plugin exposes.
+      final lenses =
+          cameras.map((c) => '${c.name} (${c.lensDirection.name})').join(', ');
+      _camerasOffered = '${cameras.length}: $lenses';
       final frontCamera = cameras.firstWhere(
         (cam) => cam.lensDirection == CameraLensDirection.front,
       );
@@ -196,6 +207,7 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
 
     try {
       _recordingStartedAt = DateTime.now();
+      _startPerf();
       await _cameraController!.startVideoRecording(
         onAvailable: _poseDetector == null ? null : _onFrameAvailable,
       );
@@ -218,12 +230,21 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
   /// a detection is already in flight are dropped — counting only needs a
   /// handful of poses per second.
   Future<void> _onFrameAvailable(CameraImage image) async {
+    final perf = _perf;
+    perf?.frameArrived(_perfClock.elapsed,
+        width: image.width,
+        height: image.height,
+        format: image.format.group.name);
+    if (_isDetecting) perf?.frameDropped();
     if (_isDetecting || !_isRecording || _poseDetector == null) return;
     _isDetecting = true;
     try {
       final inputImage = _inputImageFromCameraImage(image);
       if (inputImage == null) return;
+      final started = _perfClock.elapsed;
       final poses = await _poseDetector!.processImage(inputImage);
+      final finished = _perfClock.elapsed;
+      perf?.detected(finished, finished - started, foundPose: poses.isNotEmpty);
       if (poses.isEmpty || _recordingStartedAt == null) return;
 
       final event = _tracker!.update(
@@ -288,10 +309,42 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
     );
   }
 
+  void _startPerf() {
+    if (!_settings.perfReadout || _cameraController == null) return;
+    _perf = CameraPerfMeter(
+      camera: _cameraController!.description.name,
+      cameras: _camerasOffered,
+      platform: Platform.operatingSystem,
+    );
+    _perfClock
+      ..reset()
+      ..start();
+    // Refresh the overlay twice a second, even when no pose is found.
+    _perfTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _finishPerf() {
+    _perfTimer?.cancel();
+    _perfTimer = null;
+    _perfClock.stop();
+    final perf = _perf;
+    if (perf == null) return;
+    final s = perf.summary();
+    final summary = CameraPerfSummary.fromJson({
+      ...s.toJson(),
+      'recorded_at': DateTime.now().toIso8601String().substring(0, 16),
+    });
+    debugPrint(summary.text);
+    RecordingSettings.saveLastPerf(summary);
+  }
+
   Future<void> _stopRecording() async {
     if (!_isRecording || _cameraController == null) return;
     setState(() => _isRecording = false);
     _recordingTimer?.cancel();
+    _finishPerf();
 
     try {
       final videoFile = await _cameraController!.stopVideoRecording();
@@ -317,6 +370,7 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
     _countdownTimer?.cancel();
     _goTimer?.cancel();
     _recordingTimer?.cancel();
+    _perfTimer?.cancel();
     _cameraController?.dispose();
     _poseDetector?.close();
     _cues?.dispose();
@@ -418,6 +472,25 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
                           color: Colors.black),
                     ],
                   ),
+                ),
+              ),
+            ),
+          ),
+        // Developer performance readout.
+        if (_isRecording && _perf != null)
+          Positioned(
+            top: 40,
+            left: 8,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                color: Colors.black54,
+                child: Text(
+                  _perf!.liveLines.join('\n'),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontFamily: 'monospace',
+                      fontSize: 11),
                 ),
               ),
             ),
