@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:victoryreelsapp/widgets/victory_reel_recording/victory_reel_camera.dart';
 import 'package:victoryreelsapp/screens/challenges/victory_reel_trim_screen.dart';
+import 'package:victoryreelsapp/widgets/challenge/demo_video.dart';
 
 class VictoryReelRecordingScreen extends StatefulWidget {
   final String challengeId;
@@ -13,12 +14,20 @@ class VictoryReelRecordingScreen extends StatefulWidget {
   /// Recording length in seconds, set by the challenge creator.
   final int recordingSeconds;
 
+  /// The coach's depth standard (degrees; null = the app's default).
+  final int? depthAngle;
+
+  /// The coach's demo of this movement, if any — one tap away before you go.
+  final ChallengeDemo? demo;
+
   const VictoryReelRecordingScreen({
     super.key,
     required this.challengeId,
     required this.challengeTitle,
     this.exerciseType,
     this.recordingSeconds = 20,
+    this.depthAngle,
+    this.demo,
   });
 
   @override
@@ -83,23 +92,35 @@ class _VictoryReelRecordingScreenState
                     ),
                   ],
                 ),
-                child: Center(
-                  child: Text(
-                    widget.challengeTitle,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 32,
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      shadows: [
-                        Shadow(
-                          offset: Offset(2, 2),
-                          blurRadius: 8,
-                          color: Colors.black87,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.challengeTitle,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 32,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          shadows: [
+                            Shadow(
+                              offset: Offset(2, 2),
+                              blurRadius: 8,
+                              color: Colors.black87,
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                    if (widget.demo != null)
+                      IconButton(
+                        key: const ValueKey('recording-watch-demo'),
+                        tooltip: 'Watch the demo',
+                        icon: const Icon(Icons.play_circle_outline,
+                            color: Colors.white, size: 32),
+                        onPressed: () => openDemo(context, widget.demo!),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -124,6 +145,7 @@ class _VictoryReelRecordingScreenState
                   onError: _onError,
                   exerciseType: widget.exerciseType,
                   maxRecordingSeconds: widget.recordingSeconds,
+                  depthAngle: widget.depthAngle,
                 ),
               ),
             ),

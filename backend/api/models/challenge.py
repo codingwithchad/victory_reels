@@ -15,6 +15,15 @@ class Challenge(models.Model):
 
     MAX_PARTICIPANTS_LIMIT = 4
 
+    # Rep counting thresholds (degrees), mirrored in the app's
+    # exercise_tracker.dart. A rep counts when the joint angle drops below
+    # the depth angle and then rises above the lockout angle.
+    DEFAULT_DEPTH_ANGLES = {PUSHUPS: 95, SQUATS: 110}
+    LOCKOUT_ANGLES = {PUSHUPS: 155, SQUATS: 160}
+    # What a coach may set: strict enough to be hard, but always far enough
+    # below lockout that the counter can tell down from up.
+    DEPTH_ANGLE_RANGES = {PUSHUPS: (60, 140), SQUATS: (60, 145)}
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, default='')
@@ -43,6 +52,13 @@ class Challenge(models.Model):
     # whole gym. Off by default; each athlete still opts in per reel
     # (VictoryReel.share_with_gym). Rules live in api/views/visibility.py.
     open_to_gym = models.BooleanField(default=False)
+    # Depth standard set by the coach: the joint angle (degrees) the athlete
+    # must get below for a rep to count. Pushups: elbow; squats: knee. Null
+    # means the app's default for the movement (DEFAULT_DEPTH_ANGLES). Plank
+    # has no depth, so it stays null.
+    depth_angle = models.PositiveSmallIntegerField(null=True, blank=True)
+    # The creator is the challenge's coach: they can always see and review
+    # every attempt. Taking part themselves is optional (ChallengeParticipant).
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     created_at = models.DateTimeField(auto_now_add=True)    
 
@@ -56,8 +72,40 @@ class Challenge(models.Model):
             and self.start_time <= now.time() <= self.end_time
         )
 
+    @property
+    def effective_depth_angle(self):
+        """The depth the counter uses: the coach's setting or the default."""
+        if self.depth_angle is not None:
+            return self.depth_angle
+        return self.DEFAULT_DEPTH_ANGLES.get(self.challenge_type)
+
+    def movements(self):
+        """The movements in this challenge. One today; a list so demo videos
+        (one per movement) keep working when challenges get several."""
+        return [self.challenge_type]
+
     def __str__(self):
         return self.title
+
+
+class ChallengeDemo(models.Model):
+    """The coach's demonstration of a movement: a video they recorded or
+    uploaded, or a link (e.g. YouTube). One per challenge per movement;
+    athletes can watch it every day before they record."""
+    challenge = models.ForeignKey(Challenge, on_delete=models.CASCADE, related_name='demos')
+    movement = models.CharField(max_length=10, choices=Challenge.CHALLENGE_TYPE_CHOICES)
+    video_file = models.FileField(upload_to='demo_videos/', null=True, blank=True)
+    video_url = models.URLField(max_length=500, blank=True, default='')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['challenge', 'movement'], name='one_demo_per_movement'),
+        ]
+
+    def __str__(self):
+        return f"{self.movement} demo for {self.challenge.title}"
 
 class ChallengeParticipant(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
@@ -125,9 +173,28 @@ class VictoryReel(models.Model):
     # The athlete's opt-in to show this reel to the whole gym. Only takes
     # effect when the challenge is open_to_gym (see api/views/visibility.py).
     share_with_gym = models.BooleanField(default=False)
+    # The coach's ruling after watching the video: the count that stands.
+    # Null until reviewed. See api/views/review_views.py.
+    verified_reps = models.PositiveIntegerField(null=True, blank=True)
+    review_note = models.CharField(max_length=255, blank=True, default='')
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='reviewed_reels',
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = VictoryReelQuerySet.as_manager()
+
+    @property
+    def counts_disagree(self):
+        """The athlete's count and the auto count differ (including when the
+        counter saw nothing). Reels with no claimed count can't disagree."""
+        return self.claimed_reps is not None and self.claimed_reps != self.detected_reps
+
+    @property
+    def is_reviewed(self):
+        return self.reviewed_at is not None
 
     def __str__(self):
         return f"{self.user.username}'s Victory Reel for {self.challenge.title}"

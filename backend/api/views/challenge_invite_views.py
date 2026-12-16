@@ -72,12 +72,7 @@ class LeaveChallengeView(APIView):
     def delete(self, request, pk):
         challenge = get_object_or_404(Challenge, pk=pk)
 
-        if challenge.created_by == request.user:
-            return Response(
-                {'detail': 'The creator cannot leave their own challenge.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
+        # The creator may stop taking part; they stay the challenge's coach.
         participant = ChallengeParticipant.objects.filter(
             user=request.user, challenge=challenge).first()
         if not participant:

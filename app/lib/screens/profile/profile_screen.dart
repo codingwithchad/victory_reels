@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:victoryreelsapp/screens/profile/personal_information_screen.dart';
 import 'package:victoryreelsapp/screens/profile/account_settings_screen.dart';
+import 'package:victoryreelsapp/screens/settings/recording_settings_screen.dart';
 import 'package:victoryreelsapp/screens/profile/get_help_screen.dart';
 import 'package:victoryreelsapp/screens/gym/gym_feed_screen.dart';
 import 'package:victoryreelsapp/services/api_service.dart';
@@ -159,6 +160,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 context,
                 MaterialPageRoute(
                   builder: (_) => const AccountSettingsScreen(),
+                ),
+              ),
+            ),
+            _buildSettingsOption(
+              context,
+              icon: Icons.videocam_outlined,
+              label: 'Recording',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const RecordingSettingsScreen(),
                 ),
               ),
             ),

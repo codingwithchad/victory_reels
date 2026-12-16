@@ -29,10 +29,10 @@ Design context: `docs/REP_COUNTING_DECISION.md` (why counting is on-device),
 - **No test data or user media in git.** `test-data/` and `backend/media/` are
   gitignored; volunteer videos are consent-based (see `docs/TEST_DATA.md`).
 - **Visibility is enforced server-side** in `backend/api/views/visibility.py`:
-  private by default — only the challenge's participants, and other people's reels
-  stay locked until you post that day. A reel reaches the rest of the gym only if
+  private by default — only the challenge's participants (and its coach, the creator,
+  who sees every reel unlocked), and other people's reels stay locked until you post that day. A reel reaches the rest of the gym only if
   the coach set `Challenge.open_to_gym` AND the athlete set `share_with_gym`.
-  Locked reels must not include `video`/`caption`/counts in API responses. New endpoints
+  Locked reels must not include `video`/`caption`/counts (incl. the coach's ruling) in API responses. New endpoints
   that return challenge content must use these helpers, with tests in
   `backend/api/tests/test_privacy_regressions.py`.
 - Passwords are only ever stored hashed on `UserProfile`; onboarding records never hold them.
@@ -40,7 +40,7 @@ Design context: `docs/REP_COUNTING_DECISION.md` (why counting is on-device),
 ## Backend (Django REST Framework)
 
 - JWT auth (`rest_framework_simplejwt`); default permission `IsAuthenticated`.
-- Models (`api/models/`): UserProfile, Challenge, ChallengeParticipant, ChallengeFeed,
+- Models (`api/models/`): UserProfile, Challenge, ChallengeParticipant, ChallengeDemo, ChallengeFeed,
   ChallengeInvite, RepLog, VictoryReel, FeedVisibility, Accomplishment,
   FriendRequest, Friendship, Gym, GymMembership, OnboardingSession, OnboardingProfile,
   DeviceToken, Notification.
@@ -52,6 +52,11 @@ Design context: `docs/REP_COUNTING_DECISION.md` (why counting is on-device),
 - One `VictoryReel` row per attempt, from upload to feed: upload creates it (PROCESSING)
   → Celery task → video processor → PROCESSED. Only `VictoryReel.objects.posted()`
   (PROCESSED) reels reach feeds, unlocks, scores and stats; `viewable_reels_q` enforces it.
+- Coach = the challenge's creator; taking part is optional (`join_as_participant` on create).
+  The coach sets the depth standard (`Challenge.depth_angle`, mirrored in the app's
+  `lib/services/depth_standard.dart`), adds one demo per movement (`ChallengeDemo`: file or link),
+  and reviews by exception (`api/views/review_views.py`: attempts whose claimed and auto counts
+  differ, plus the leaders' best) by setting `VictoryReel.verified_reps`.
 - Friends system exists in the API but is hidden in the app (gym is the social unit).
 - Push via FCM (`FCM_CREDENTIALS_FILE`); media on local disk or S3-compatible storage.
 
@@ -78,7 +83,9 @@ RAW_MEDIA_ROOT=../backend/media PROCESSED_MEDIA_ROOT=../backend/media/processed_
 
 - API calls in `lib/services/api_service.dart`; base URL via `--dart-define=BASE_URL=...`
   (`lib/constants.dart`). JWTs in `flutter_secure_storage`.
-- On-device rep counting: `lib/services/exercise_tracker.dart` (ML Kit pose detection).
+- On-device rep counting: `lib/services/exercise_tracker.dart` (ML Kit pose detection). While
+  recording: live depth gauge (`widgets/victory_reel_recording/depth_gauge.dart`) and sound cues
+  (`services/cue_player.dart`), both switchable in Profile → Recording.
 - Layout: `lib/models/`, `lib/routes/`, `lib/screens/`, `lib/services/`, `lib/widgets/`.
 - No state-management framework — plain StatefulWidgets.
 - App ID / bundle ID `com.victoryreels.app`; iOS minimum 15.5 (ML Kit).

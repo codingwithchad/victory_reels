@@ -18,6 +18,7 @@ from api.serializers.challenge_serializers import (
 from api.models.friendship import Friendship
 from api.views.visibility import (
     discoverable_challenges_q,
+    is_challenge_coach,
     is_challenge_participant,
     user_can_discover_challenge,
     user_can_view_challenge_content,
@@ -35,9 +36,12 @@ class ChallengeCreateView(generics.CreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def perform_create(self, serializer):
+        # The creator is the coach. They take part too unless they opt out
+        # (a gym coach running it for members usually doesn't).
+        join = serializer.validated_data.get('join_as_participant', True)
         challenge = serializer.save(created_by=self.request.user)
-        # Automatically add the creator as a participant
-        ChallengeParticipant.objects.create(user=self.request.user, challenge=challenge)
+        if join:
+            ChallengeParticipant.objects.create(user=self.request.user, challenge=challenge)
 
 
 class ChallengeDetailView(generics.RetrieveAPIView):
@@ -85,7 +89,15 @@ class UserChallengesView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Challenge.objects.filter(challengeparticipant__user=self.request.user).order_by('id')
+        # Challenges you take part in, plus the ones you coach.
+        user = self.request.user
+        return (
+            Challenge.objects.filter(
+                models.Q(challengeparticipant__user=user) | models.Q(created_by=user)
+            )
+            .distinct()
+            .order_by('id')
+        )
 
 
 class FriendsChallengesView(generics.ListAPIView):
@@ -109,8 +121,10 @@ class ChallengeFeedView(generics.ListCreateAPIView):
             challenge = Challenge.objects.get(id=challenge_id)
         except Challenge.DoesNotExist:
             raise NotFound("Challenge not found.")
-        # Feed posts have no share opt-in, so they stay participants-only.
-        if not is_challenge_participant(self.request.user, challenge):
+        # Feed posts have no share opt-in, so they stay participants-only
+        # (and the coach's).
+        if not (is_challenge_participant(self.request.user, challenge)
+                or is_challenge_coach(self.request.user, challenge)):
             raise PermissionDenied("Join the challenge to see this feed.")
         return ChallengeFeed.objects.filter(challenge_id=challenge_id).order_by('created_at')
 

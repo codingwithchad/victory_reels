@@ -3,6 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:victoryreelsapp/services/api_service.dart';
 import 'package:victoryreelsapp/screens/challenges/challenge_details_screen.dart';
+import 'package:victoryreelsapp/services/depth_standard.dart';
+import 'package:victoryreelsapp/services/exercise_tracker.dart';
+import 'package:victoryreelsapp/widgets/challenge/demo_video.dart';
+import 'package:victoryreelsapp/widgets/victory_reel_recording/depth_gauge.dart';
 
 class CreateChallengeScreen extends StatefulWidget {
   const CreateChallengeScreen({super.key});
@@ -14,10 +18,17 @@ class CreateChallengeScreen extends StatefulWidget {
 class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
   final PageController _pageController = PageController();
   int _currentStep = 0;
-  static const int _totalSteps = 5;
+  static const int _totalSteps = 6;
+  static const int _repsStep = 2;
+  static const int _inviteStep = 5;
 
   // Step 1 — exercise type
   String _challengeType = 'Pushups';
+
+  // Step 2 — the standard: how deep a rep must go (pushups/squats; null =
+  // the default) and the coach's demo of the movement (optional).
+  int? _depthAngle;
+  DemoChoice? _demo;
 
   // Step 2 — daily rep goal
   int _dailyReps = 20;
@@ -45,6 +56,9 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
   // Private by default. When on, each athlete may opt in to share their
   // reel with the whole gym (they still choose per attempt).
   bool _openToGym = false;
+  // The creator always coaches. Taking part is their choice: a gym coach
+  // running it for members may not; a friend running the group usually does.
+  bool _joinAsParticipant = true;
 
   @override
   void initState() {
@@ -60,8 +74,7 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
     super.dispose();
   }
 
-  String _suggestedTitle() =>
-      'My $_durationDays-Day $_challengeType Challenge';
+  String _suggestedTitle() => 'My $_durationDays-Day $_challengeType Challenge';
 
   void _refreshSuggestedTitle() {
     if (!_titleEdited) {
@@ -70,7 +83,7 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
   }
 
   void _nextStep() {
-    if (_currentStep == 1) {
+    if (_currentStep == _repsStep) {
       // Commit reps text field value before moving on
       final parsed = int.tryParse(_repsController.text);
       if (parsed == null || parsed <= 0) {
@@ -87,8 +100,10 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeInOut,
       );
-      // Load gym-mates when arriving at step 4
-      if (_currentStep == 4 && _gymMates.isEmpty && !_loadingGymMates) {
+      // Load gym-mates when arriving at the invite step
+      if (_currentStep == _inviteStep &&
+          _gymMates.isEmpty &&
+          !_loadingGymMates) {
         _loadGymMates();
       }
     }
@@ -134,7 +149,9 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
     try {
       final start = _startDate;
       final end = start.add(Duration(days: _durationDays));
-      final maxParticipants = _selectedMateIds.length + 1;
+      final maxParticipants =
+          _selectedMateIds.length + (_joinAsParticipant ? 1 : 0);
+      final hasDepth = DepthStandard.forMovement(_challengeType) != null;
 
       final data = {
         'title': _titleController.text.trim(),
@@ -144,7 +161,10 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
         'attempt_seconds': _attemptSeconds,
         'start_date': DateFormat('yyyy-MM-dd').format(start),
         'end_date': DateFormat('yyyy-MM-dd').format(end),
-        'max_participants': maxParticipants,
+        // At least one spot, so a coach-only challenge can still be joined.
+        'max_participants': maxParticipants < 1 ? 1 : maxParticipants,
+        'join_as_participant': _joinAsParticipant,
+        if (hasDepth && _depthAngle != null) 'depth_angle': _depthAngle,
         // Attach to the creator's gym: only its members can find and join it.
         if (_gymId != null) 'gym': _gymId,
         if (_gymId != null) 'open_to_gym': _openToGym,
@@ -152,6 +172,17 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
 
       final result = await ApiService.createChallenge(data);
       final challengeId = result['id'].toString();
+
+      // The demo needs the challenge to exist first. If it fails the
+      // challenge still stands; the coach can add it from the challenge page.
+      if (_demo != null) {
+        try {
+          await _demo!.save(challengeId, _challengeType);
+        } catch (_) {
+          _showError("Challenge created, but the demo didn't upload. "
+              'Add it from the challenge page.');
+        }
+      }
 
       // Send invites to each selected gym-mate (fire-and-forget, don't block)
       for (final mateId in _selectedMateIds) {
@@ -215,9 +246,29 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
           _StepExercise(
             selected: _challengeType,
             onSelect: (type) => setState(() {
+              if (type != _challengeType) {
+                // Depth angles and demos belong to one movement.
+                _depthAngle = null;
+                _demo = null;
+              }
               _challengeType = type;
               _refreshSuggestedTitle();
             }),
+          ),
+          _StepStandard(
+            movement: _challengeType,
+            depthAngle: _depthAngle,
+            onDepthAngle: (a) => setState(() => _depthAngle = a),
+            demo: _demo,
+            onPickDemo: () async {
+              final choice = await pickDemo(
+                context,
+                movement: _challengeType,
+                canRemove: _demo != null,
+                removeRequested: () => setState(() => _demo = null),
+              );
+              if (choice != null) setState(() => _demo = choice);
+            },
           ),
           _StepReps(
             controller: _repsController,
@@ -233,8 +284,7 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
               _refreshSuggestedTitle();
             }),
             attemptSeconds: _attemptSeconds,
-            onSelectAttemptSeconds: (s) =>
-                setState(() => _attemptSeconds = s),
+            onSelectAttemptSeconds: (s) => setState(() => _attemptSeconds = s),
           ),
           _StepName(
             controller: _titleController,
@@ -255,6 +305,9 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
             hasGym: _gymId != null,
             openToGym: _openToGym,
             onOpenToGymChanged: (v) => setState(() => _openToGym = v),
+            joinAsParticipant: _joinAsParticipant,
+            onJoinAsParticipantChanged: (v) =>
+                setState(() => _joinAsParticipant = v),
           ),
         ],
       ),
@@ -426,7 +479,182 @@ class _ExerciseCard extends StatelessWidget {
   }
 }
 
-// ── Step 2: Daily Reps ──────────────────────────────────────────────────────
+// ── Step 2: The standard (depth + demo) ─────────────────────────────────────
+
+class _StepStandard extends StatelessWidget {
+  final String movement;
+  final int? depthAngle;
+  final ValueChanged<int?> onDepthAngle;
+  final DemoChoice? demo;
+  final VoidCallback onPickDemo;
+
+  const _StepStandard({
+    required this.movement,
+    required this.depthAngle,
+    required this.onDepthAngle,
+    required this.demo,
+    required this.onPickDemo,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final std = DepthStandard.forMovement(movement);
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      children: [
+        const SizedBox(height: 32),
+        const Text('Set the standard',
+            style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+                color: Colors.white)),
+        const SizedBox(height: 8),
+        Text(
+            std == null
+                ? 'Show athletes the form you expect.'
+                : 'How deep must a rep go to count? Show athletes the form '
+                    'you expect.',
+            style: const TextStyle(fontSize: 16, color: Colors.white54)),
+        if (std != null) ...[
+          const SizedBox(height: 28),
+          _DepthPicker(
+              std: std,
+              angle: std.effectiveAngle(depthAngle),
+              onChanged: onDepthAngle),
+        ],
+        const SizedBox(height: 28),
+        const Text('Demo video (optional)',
+            style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: Colors.white70)),
+        const SizedBox(height: 6),
+        const Text(
+            'Record yourself, upload a video, or link one (e.g. YouTube). '
+            'Athletes can watch it every day before they record.',
+            style: TextStyle(fontSize: 13, color: Colors.white38)),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          key: const ValueKey('pick-demo'),
+          onPressed: onPickDemo,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white,
+            side: const BorderSide(color: Colors.white24),
+            minimumSize: const Size.fromHeight(52),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          icon: Icon(demo == null ? Icons.add : Icons.check_circle,
+              color: demo == null ? Colors.white : Colors.greenAccent),
+          label: Text(
+            demo == null ? 'Add a $movement demo' : demo!.summary,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+}
+
+/// Named presets plus a slider, with a static gauge showing the standard
+/// the way athletes will see it while recording.
+class _DepthPicker extends StatelessWidget {
+  final DepthStandard std;
+  final int angle;
+  final ValueChanged<int?> onChanged;
+
+  const _DepthPicker(
+      {required this.std, required this.angle, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Depth standard',
+                  style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white70)),
+              const SizedBox(height: 4),
+              Text(
+                  'The rep counts when the ${std.joint} bends below this '
+                  'angle. Lower is deeper.',
+                  style: const TextStyle(fontSize: 13, color: Colors.white38)),
+              const SizedBox(height: 12),
+              ...std.presets.map((p) {
+                final selected = p.angle == angle;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: GestureDetector(
+                    onTap: () =>
+                        onChanged(p.angle == std.defaultAngle ? null : p.angle),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: selected ? Colors.blue : const Color(0xFF1C1C1E),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: selected ? Colors.blue : Colors.white12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${p.label} · ${p.angle}°',
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold)),
+                          Text(p.hint,
+                              style: const TextStyle(
+                                  color: Colors.white60, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+              Text('Custom: $angle°',
+                  style: const TextStyle(color: Colors.white54)),
+              Slider(
+                key: const ValueKey('depth-slider'),
+                value: angle.toDouble(),
+                min: std.minAngle.toDouble(),
+                max: std.maxAngle.toDouble(),
+                divisions: std.maxAngle - std.minAngle,
+                label: '$angle°',
+                onChanged: (v) {
+                  final a = v.round();
+                  onChanged(a == std.defaultAngle ? null : a);
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 16),
+        SizedBox(
+          height: 260,
+          child: DepthGauge(
+            reading: GaugeReading(
+              angle: null,
+              downThreshold: angle.toDouble(),
+              upThreshold: std.lockoutAngle.toDouble(),
+              isDown: false,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Step 3: Daily Reps ──────────────────────────────────────────────────────
 
 class _StepReps extends StatelessWidget {
   final TextEditingController controller;
@@ -542,11 +770,10 @@ class _StepDuration extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 margin: const EdgeInsets.only(bottom: 14),
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 20, vertical: 18),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
                 decoration: BoxDecoration(
-                  color:
-                      isSelected ? Colors.blue : const Color(0xFF1C1C1E),
+                  color: isSelected ? Colors.blue : const Color(0xFF1C1C1E),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: isSelected ? Colors.blue : Colors.white12,
@@ -565,9 +792,7 @@ class _StepDuration extends StatelessWidget {
                             fontSize: 14, color: Colors.white54)),
                     const SizedBox(width: 8),
                     Icon(
-                      isSelected
-                          ? Icons.check_circle
-                          : Icons.circle_outlined,
+                      isSelected ? Icons.check_circle : Icons.circle_outlined,
                       color: isSelected ? Colors.white : Colors.white24,
                     ),
                   ],
@@ -575,7 +800,6 @@ class _StepDuration extends StatelessWidget {
               ),
             );
           }),
-
           const SizedBox(height: 24),
           const Text('Attempt recording length',
               style: TextStyle(
@@ -599,8 +823,7 @@ class _StepDuration extends StatelessWidget {
                 backgroundColor: const Color(0xFF1C1C1E),
                 labelStyle: TextStyle(
                   color: isSelected ? Colors.white : Colors.white70,
-                  fontWeight:
-                      isSelected ? FontWeight.bold : FontWeight.normal,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                 ),
                 side: BorderSide(
                     color: isSelected ? Colors.blue : Colors.white24),
@@ -673,6 +896,8 @@ class _StepInvite extends StatelessWidget {
   final bool hasGym;
   final bool openToGym;
   final ValueChanged<bool> onOpenToGymChanged;
+  final bool joinAsParticipant;
+  final ValueChanged<bool> onJoinAsParticipantChanged;
 
   const _StepInvite({
     required this.gymMates,
@@ -685,6 +910,8 @@ class _StepInvite extends StatelessWidget {
     required this.hasGym,
     required this.openToGym,
     required this.onOpenToGymChanged,
+    required this.joinAsParticipant,
+    required this.onJoinAsParticipantChanged,
   });
 
   bool get _isToday {
@@ -747,8 +974,7 @@ class _StepInvite extends StatelessWidget {
                         shape: BoxShape.circle,
                         color: isSelected ? Colors.blue : Colors.transparent,
                         border: Border.all(
-                          color:
-                              isSelected ? Colors.blue : Colors.white38,
+                          color: isSelected ? Colors.blue : Colors.white38,
                           width: 2,
                         ),
                       ),
@@ -764,6 +990,24 @@ class _StepInvite extends StatelessWidget {
             ),
 
           const SizedBox(height: 16),
+
+          // You always coach; competing is optional.
+          SwitchListTile(
+            key: const ValueKey('join-as-participant'),
+            contentPadding: EdgeInsets.zero,
+            value: joinAsParticipant,
+            onChanged: onJoinAsParticipantChanged,
+            activeColor: Colors.blue,
+            title: const Text("I'm taking part too",
+                style: TextStyle(color: Colors.white)),
+            subtitle: Text(
+                joinAsParticipant
+                    ? 'You compete and coach: you record attempts and '
+                        'review everyone\'s.'
+                    : "You only coach: you see and review every attempt "
+                        "but don't record your own. You can join later.",
+                style: const TextStyle(color: Colors.white38)),
+          ),
 
           // Coach's half of the opt-in: allow athletes to share with the gym.
           if (hasGym)
@@ -797,13 +1041,10 @@ class _StepInvite extends StatelessWidget {
                     duration: const Duration(milliseconds: 200),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     decoration: BoxDecoration(
-                      color: _isToday
-                          ? Colors.blue
-                          : const Color(0xFF1C1C1E),
+                      color: _isToday ? Colors.blue : const Color(0xFF1C1C1E),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                          color:
-                              _isToday ? Colors.blue : Colors.white12),
+                          color: _isToday ? Colors.blue : Colors.white12),
                     ),
                     child: const Center(
                       child: Text('Today',
@@ -822,13 +1063,10 @@ class _StepInvite extends StatelessWidget {
                     duration: const Duration(milliseconds: 200),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     decoration: BoxDecoration(
-                      color: !_isToday
-                          ? Colors.blue
-                          : const Color(0xFF1C1C1E),
+                      color: !_isToday ? Colors.blue : const Color(0xFF1C1C1E),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                          color:
-                              !_isToday ? Colors.blue : Colors.white12),
+                          color: !_isToday ? Colors.blue : Colors.white12),
                     ),
                     child: Center(
                       child: Text(
@@ -836,8 +1074,7 @@ class _StepInvite extends StatelessWidget {
                             ? 'Pick a date'
                             : DateFormat('MMM d').format(startDate),
                         style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold),
+                            color: Colors.white, fontWeight: FontWeight.bold),
                       ),
                     ),
                   ),

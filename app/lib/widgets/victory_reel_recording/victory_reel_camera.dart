@@ -8,7 +8,10 @@ import 'countdown_timer.dart';
 import 'recording_button.dart';
 import 'package:flutter/services.dart';
 
+import 'package:victoryreelsapp/services/cue_player.dart';
 import 'package:victoryreelsapp/services/exercise_tracker.dart';
+import 'package:victoryreelsapp/services/recording_settings.dart';
+import 'depth_gauge.dart';
 
 class VictoryReelCamera extends StatefulWidget {
   /// Called with the recorded file and the auto-detected count
@@ -28,12 +31,16 @@ class VictoryReelCamera extends StatefulWidget {
   /// Recording length set by the challenge creator (seconds).
   final int maxRecordingSeconds;
 
+  /// The coach's depth standard (degrees; null = the app's default).
+  final int? depthAngle;
+
   const VictoryReelCamera({
     super.key,
     required this.onVideoRecorded,
     required this.onError,
     this.exerciseType,
     this.maxRecordingSeconds = 20,
+    this.depthAngle,
   });
 
   @override
@@ -67,6 +74,11 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
   DateTime? _recordingStartedAt;
   String _liveCount = '';
 
+  // Live depth gauge + sound cues (both can be turned off in settings).
+  RecordingSettings _settings = const RecordingSettings();
+  GaugeReading? _gauge;
+  CuePlayer? _cues;
+
   static const _orientations = {
     DeviceOrientation.portraitUp: 0,
     DeviceOrientation.landscapeLeft: 90,
@@ -77,13 +89,30 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
   @override
   void initState() {
     super.initState();
-    _tracker = ExerciseTracker.forChallengeType(widget.exerciseType);
+    _tracker = ExerciseTracker.forChallengeType(widget.exerciseType,
+        depthAngle: widget.depthAngle);
     if (_tracker != null) {
       _poseDetector = PoseDetector(
         options: PoseDetectorOptions(mode: PoseDetectionMode.stream),
       );
     }
+    _loadSettings();
     _initializeCamera();
+  }
+
+  Future<void> _loadSettings() async {
+    final settings = await RecordingSettings.load();
+    if (!mounted) return;
+    setState(() => _settings = settings);
+    if (settings.soundCues && _tracker?.gauge != null) {
+      final cues = CuePlayer();
+      await cues.init();
+      if (mounted) {
+        _cues = cues;
+      } else {
+        cues.dispose();
+      }
+    }
   }
 
   Future<void> _initializeCamera() async {
@@ -197,13 +226,17 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
       final poses = await _poseDetector!.processImage(inputImage);
       if (poses.isEmpty || _recordingStartedAt == null) return;
 
-      _tracker!.update(
+      final event = _tracker!.update(
         poses.first,
         DateTime.now().difference(_recordingStartedAt!),
       );
+      if (event != null) _cues?.play(event);
       final text = _tracker!.displayText;
-      if (mounted && text != _liveCount) {
-        setState(() => _liveCount = text);
+      if (mounted) {
+        setState(() {
+          _liveCount = text;
+          _gauge = _tracker!.gauge;
+        });
       }
     } catch (_) {
       // Pose detection is best-effort; never interrupt the recording.
@@ -226,8 +259,7 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
           _orientations[controller.value.deviceOrientation];
       if (rotationCompensation == null) return null;
       if (camera.lensDirection == CameraLensDirection.front) {
-        rotationCompensation =
-            (sensorOrientation + rotationCompensation) % 360;
+        rotationCompensation = (sensorOrientation + rotationCompensation) % 360;
       } else {
         rotationCompensation =
             (sensorOrientation - rotationCompensation + 360) % 360;
@@ -287,6 +319,7 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
     _recordingTimer?.cancel();
     _cameraController?.dispose();
     _poseDetector?.close();
+    _cues?.dispose();
     super.dispose();
   }
 
@@ -327,7 +360,10 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
                 color: Colors.greenAccent,
                 fontWeight: FontWeight.bold,
                 shadows: [
-                  Shadow(offset: Offset(2, 2), blurRadius: 10, color: Colors.black),
+                  Shadow(
+                      offset: Offset(2, 2),
+                      blurRadius: 10,
+                      color: Colors.black),
                 ],
               ),
             ),
@@ -385,6 +421,14 @@ class _VictoryReelCameraState extends State<VictoryReelCamera> {
                 ),
               ),
             ),
+          ),
+        // Live up/down depth gauge, like the talk's slide clips.
+        if (_isRecording && _settings.depthGauge && _gauge != null)
+          Positioned(
+            top: 170,
+            bottom: 220,
+            right: 12,
+            child: DepthGauge(reading: _gauge!),
           ),
         Positioned(
           bottom: 100,

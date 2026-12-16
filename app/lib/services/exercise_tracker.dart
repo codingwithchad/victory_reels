@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 
+import 'depth_standard.dart';
+
 /// Minimum landmark confidence before we trust a joint position.
 const double _minLikelihood = 0.5;
 
@@ -47,6 +49,38 @@ double? _bilateralAngle(
   return left ?? right;
 }
 
+/// What happened on a frame, for sound cues.
+enum TrackerEvent {
+  /// The athlete just got below the depth angle.
+  reachedDepth,
+
+  /// A rep was counted (back up after reaching depth).
+  rep,
+}
+
+/// What the live depth gauge draws: the joint angle against the two
+/// thresholds, on a fixed scale.
+class GaugeReading {
+  /// Bottom and top of the gauge's scale, in degrees.
+  static const double scaleMin = 60;
+  static const double scaleMax = 180;
+
+  /// Latest joint angle, or null when the joint isn't visible.
+  final double? angle;
+  final double downThreshold;
+  final double upThreshold;
+
+  /// True between reaching depth and coming back up.
+  final bool isDown;
+
+  const GaugeReading({
+    required this.angle,
+    required this.downThreshold,
+    required this.upThreshold,
+    required this.isDown,
+  });
+}
+
 /// Base class for on-device exercise tracking during a Victory Reel
 /// recording. Feed it poses as frames arrive; read [result] when done.
 ///
@@ -54,8 +88,12 @@ double? _bilateralAngle(
 /// lighting or framing, so the human judge stays the referee.
 abstract class ExerciseTracker {
   /// Update with the latest detected pose. [elapsed] is time since
-  /// recording started.
-  void update(Pose pose, Duration elapsed);
+  /// recording started. Returns what changed on this frame, if anything.
+  TrackerEvent? update(Pose pose, Duration elapsed);
+
+  /// Live state for the depth gauge. Null when the exercise has no depth
+  /// (plank).
+  GaugeReading? get gauge => null;
 
   /// Final value to store: reps for pushups/squats, hold seconds for plank.
   int get result;
@@ -73,12 +111,18 @@ abstract class ExerciseTracker {
 
   /// Returns a tracker for the given backend challenge_type, or null when
   /// the exercise has no tracker yet (recording still works, just no count).
-  static ExerciseTracker? forChallengeType(String? challengeType) {
+  /// [depthAngle] is the coach's depth standard (null = the default).
+  static ExerciseTracker? forChallengeType(String? challengeType,
+      {int? depthAngle}) {
     switch (challengeType?.toLowerCase()) {
       case 'pushups':
-        return PushupCounter();
+        return PushupCounter(
+            downThreshold:
+                DepthStandard.pushups.effectiveAngle(depthAngle).toDouble());
       case 'squats':
-        return SquatCounter();
+        return SquatCounter(
+            downThreshold:
+                DepthStandard.squats.effectiveAngle(depthAngle).toDouble());
       case 'plank':
         return PlankTimer();
       default:
@@ -100,22 +144,39 @@ abstract class _RepCounter extends ExerciseTracker {
 
   int _count = 0;
   bool _isDown = false;
+  double? _lastAngle;
   final List<double> _repTimestamps = [];
 
   double? angleFor(Pose pose);
 
   @override
-  void update(Pose pose, Duration elapsed) {
-    final angle = angleFor(pose);
-    if (angle == null) return;
+  TrackerEvent? update(Pose pose, Duration elapsed) =>
+      updateAngle(angleFor(pose), elapsed);
+
+  /// The counting rule on its own, so it can be tested without a [Pose].
+  TrackerEvent? updateAngle(double? angle, Duration elapsed) {
+    _lastAngle = angle;
+    if (angle == null) return null;
     if (angle < downThreshold) {
+      if (_isDown) return null;
       _isDown = true;
+      return TrackerEvent.reachedDepth;
     } else if (angle > upThreshold && _isDown) {
       _isDown = false;
       _count++;
       _repTimestamps.add(elapsed.inMilliseconds / 1000.0);
+      return TrackerEvent.rep;
     }
+    return null;
   }
+
+  @override
+  GaugeReading get gauge => GaugeReading(
+        angle: _lastAngle,
+        downThreshold: downThreshold,
+        upThreshold: upThreshold,
+        isDown: _isDown,
+      );
 
   @override
   List<double> get repTimestamps => List.unmodifiable(_repTimestamps);
@@ -130,9 +191,15 @@ abstract class _RepCounter extends ExerciseTracker {
   String get resultLabel => 'reps';
 }
 
-/// Pushups: elbow angle (shoulder–elbow–wrist). Down < 95°, up > 155°.
+/// Pushups: elbow angle (shoulder–elbow–wrist). Down below the coach's
+/// depth standard (default 95°), up > 155°.
 class PushupCounter extends _RepCounter {
-  PushupCounter() : super(downThreshold: 95, upThreshold: 155);
+  PushupCounter({double? downThreshold})
+      : super(
+          downThreshold:
+              downThreshold ?? DepthStandard.pushups.defaultAngle.toDouble(),
+          upThreshold: DepthStandard.pushups.lockoutAngle.toDouble(),
+        );
 
   @override
   double? angleFor(Pose pose) => _bilateralAngle(
@@ -146,9 +213,15 @@ class PushupCounter extends _RepCounter {
       );
 }
 
-/// Squats: knee angle (hip–knee–ankle). Down < 110°, up > 160°.
+/// Squats: knee angle (hip–knee–ankle). Down below the coach's depth
+/// standard (default 110°), up > 160°.
 class SquatCounter extends _RepCounter {
-  SquatCounter() : super(downThreshold: 110, upThreshold: 160);
+  SquatCounter({double? downThreshold})
+      : super(
+          downThreshold:
+              downThreshold ?? DepthStandard.squats.defaultAngle.toDouble(),
+          upThreshold: DepthStandard.squats.lockoutAngle.toDouble(),
+        );
 
   @override
   double? angleFor(Pose pose) => _bilateralAngle(
@@ -177,7 +250,7 @@ class PlankTimer extends ExerciseTracker {
       _holdStartedAt == null ? Duration.zero : _lastElapsed - _holdStartedAt!;
 
   @override
-  void update(Pose pose, Duration elapsed) {
+  TrackerEvent? update(Pose pose, Duration elapsed) {
     _lastElapsed = elapsed;
     final angle = _bilateralAngle(
       pose,
@@ -196,6 +269,7 @@ class PlankTimer extends ExerciseTracker {
     } else {
       _holdStartedAt = null;
     }
+    return null;
   }
 
   @override

@@ -354,3 +354,130 @@ class UnprocessedUploadsStayOutOfFeedsTest(APITestCase):
         resp = self.client.post(reverse('victory-reels', args=[self.challenge.id]),
                                 {'caption': 'skip the line'})
         self.assertEqual(resp.status_code, 405)
+
+
+class CoachVisibilityTest(APITestCase):
+    """The coach (the challenge's creator) sees and reviews every attempt,
+    whether or not they take part. Nobody else gets the coach's view."""
+
+    def setUp(self):
+        self.coach = User.objects.create_user('coach4', password='x')
+        self.athlete = User.objects.create_user('athlete4', password='x')
+        self.teammate = User.objects.create_user('teammate4', password='x')
+        self.outsider = User.objects.create_user('outsider4', password='x')
+        self.gym = Gym.objects.create(name='Box4', owner=self.coach)
+        for u in (self.coach, self.athlete, self.teammate, self.outsider):
+            GymMembership.objects.create(gym=self.gym, user=u)
+        # The coach does NOT take part.
+        self.challenge = _challenge(self.coach, gym=self.gym)
+        for u in (self.athlete, self.teammate):
+            ChallengeParticipant.objects.create(user=u, challenge=self.challenge)
+        self.reel = _posted_reel(self.challenge, self.athlete, 'victory_reels/a4.mp4',
+                                 caption='mine', detected_reps=8, claimed_reps=12)
+
+    def test_non_participant_coach_sees_reels_unlocked(self):
+        _auth(self.client, self.coach)
+        resp = self.client.get(reverse('victory-reels', args=[self.challenge.id]))
+        self.assertEqual(resp.status_code, 200)
+        reel = resp.data['results'][0]
+        self.assertFalse(reel['is_locked'])
+        self.assertEqual(reel['claimed_reps'], 12)
+
+    def test_participating_coach_sees_reels_unlocked_without_posting(self):
+        ChallengeParticipant.objects.create(user=self.coach, challenge=self.challenge)
+        _auth(self.client, self.coach)
+        resp = self.client.get(reverse('victory-reels', args=[self.challenge.id]))
+        self.assertFalse(resp.data['results'][0]['is_locked'])
+
+    def test_participant_still_locked_until_they_post(self):
+        _auth(self.client, self.teammate)
+        resp = self.client.get(reverse('victory-reels', args=[self.challenge.id]))
+        self.assertTrue(resp.data['results'][0]['is_locked'])
+
+    def test_locked_reel_hides_the_coach_ruling(self):
+        self.reel.verified_reps = 10
+        self.reel.review_note = 'two were short'
+        self.reel.reviewed_at = timezone.now()
+        self.reel.save()
+        _auth(self.client, self.teammate)
+        reel = self.client.get(reverse('victory-reels', args=[self.challenge.id])).data['results'][0]
+        self.assertTrue(reel['is_locked'])
+        self.assertIsNone(reel['verified_reps'])
+        self.assertIsNone(reel['review_note'])
+        self.assertIsNone(reel['reviewed_at'])
+
+    def test_gym_member_who_is_not_coach_sees_nothing(self):
+        _auth(self.client, self.outsider)
+        resp = self.client.get(reverse('victory-reels', args=[self.challenge.id]))
+        self.assertEqual(resp.status_code, 403)
+
+    def test_review_queue_is_coach_only(self):
+        for user in (self.athlete, self.teammate, self.outsider):
+            _auth(self.client, user)
+            resp = self.client.get(reverse('challenge-review-queue', args=[self.challenge.id]))
+            self.assertEqual(resp.status_code, 404, user.username)
+        _auth(self.client, self.coach)
+        resp = self.client.get(reverse('challenge-review-queue', args=[self.challenge.id]))
+        self.assertEqual(resp.status_code, 200)
+
+    def test_only_the_coach_can_review(self):
+        for user in (self.athlete, self.teammate, self.outsider):
+            _auth(self.client, user)
+            resp = self.client.post(reverse('reel-review', args=[self.reel.id]),
+                                    {'verified_reps': 99})
+            self.assertEqual(resp.status_code, 404, user.username)
+        self.reel.refresh_from_db()
+        self.assertIsNone(self.reel.verified_reps)
+
+    def test_unprocessed_upload_cannot_be_reviewed_or_queued(self):
+        pending = VictoryReel.objects.create(
+            challenge=self.challenge, user=self.teammate, video_file='victory_reels/p4.mp4',
+            status=VictoryReel.STATUS_PROCESSING, detected_reps=1, claimed_reps=9)
+        _auth(self.client, self.coach)
+        resp = self.client.get(reverse('challenge-review-queue', args=[self.challenge.id]),
+                               {'show': 'all'})
+        self.assertNotIn(str(pending.id), [r['id'] for r in resp.data['results']])
+        resp = self.client.post(reverse('reel-review', args=[pending.id]), {'verified_reps': 3})
+        self.assertEqual(resp.status_code, 404)
+
+
+class DemoVideoVisibilityTest(APITestCase):
+    """A demo is the coach's content: anyone who can see the challenge can
+    watch it; only the coach can change it; a private gym's demos stay
+    inside the gym."""
+
+    def setUp(self):
+        self.coach = User.objects.create_user('coach5', password='x')
+        self.member = User.objects.create_user('member5', password='x')
+        self.stranger = User.objects.create_user('stranger5', password='x')
+        self.gym = Gym.objects.create(name='Box5', owner=self.coach)
+        for u in (self.coach, self.member):
+            GymMembership.objects.create(gym=self.gym, user=u)
+        self.challenge = _challenge(self.coach, gym=self.gym)
+        from api.models.challenge import ChallengeDemo
+        ChallengeDemo.objects.create(challenge=self.challenge, movement='Pushups',
+                                     video_url='https://example.com/pushup', created_by=self.coach)
+
+    def test_gym_member_can_watch_before_joining(self):
+        _auth(self.client, self.member)
+        resp = self.client.get(reverse('challenge-demos', args=[self.challenge.id]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data[0]['video_url'], 'https://example.com/pushup')
+
+    def test_outside_the_gym_demo_is_not_found(self):
+        _auth(self.client, self.stranger)
+        resp = self.client.get(reverse('challenge-demos', args=[self.challenge.id]))
+        self.assertEqual(resp.status_code, 404)
+        resp = self.client.put(reverse('challenge-demo', args=[self.challenge.id, 'Pushups']),
+                               {'video_url': 'https://evil.example.com'}, format='json')
+        self.assertEqual(resp.status_code, 404)
+
+    def test_only_the_coach_can_change_the_demo(self):
+        ChallengeParticipant.objects.create(user=self.member, challenge=self.challenge)
+        _auth(self.client, self.member)
+        resp = self.client.put(reverse('challenge-demo', args=[self.challenge.id, 'Pushups']),
+                               {'video_url': 'https://example.com/mine'}, format='json')
+        self.assertEqual(resp.status_code, 403)
+        resp = self.client.delete(reverse('challenge-demo', args=[self.challenge.id, 'Pushups']))
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(self.challenge.demos.get().video_url, 'https://example.com/pushup')

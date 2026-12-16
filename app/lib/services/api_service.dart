@@ -139,8 +139,8 @@ class ApiService {
     String status, {
     int page = 1,
   }) async {
-    final url = Uri.parse(
-        '$baseUrl/api/challenges/public/?status=$status&page=$page');
+    final url =
+        Uri.parse('$baseUrl/api/challenges/public/?status=$status&page=$page');
     final accessToken = await _getAccessToken();
 
     final response = await http.get(
@@ -208,8 +208,94 @@ class ApiService {
     return json.decode(response.body);
   }
 
+  // ── Coach review ────────────────────────────────────────────────────────
+
+  /// The coach's review queue: `{flagged_count, reviewed_count, total_count,
+  /// results}`. [show] is 'flagged' (attempts needing a look) or 'all'.
+  static Future<Map<String, dynamic>> fetchReviewQueue(String challengeId,
+      {String show = 'flagged'}) async {
+    final url =
+        Uri.parse('$baseUrl/api/challenges/$challengeId/review/?show=$show');
+    final response = await http.get(url,
+        headers: {'Authorization': 'Bearer ${await _getAccessToken()}'});
+    _checkUnauthorized(response);
+    if (response.statusCode != 200) {
+      throw Exception('Failed to load the review queue: ${response.body}');
+    }
+    return json.decode(response.body) as Map<String, dynamic>;
+  }
+
+  /// The coach rules on the count that stands for one attempt.
+  static Future<Map<String, dynamic>> reviewReel(String reelId,
+      {required int verifiedReps, String note = ''}) async {
+    final url = Uri.parse('$baseUrl/api/challenges/reels/$reelId/review/');
+    final response = await http.post(
+      url,
+      headers: {
+        'Authorization': 'Bearer ${await _getAccessToken()}',
+        'Content-Type': 'application/json',
+      },
+      body: json.encode({'verified_reps': verifiedReps, 'review_note': note}),
+    );
+    _checkUnauthorized(response);
+    if (response.statusCode != 200) {
+      throw Exception('Failed to save the review: ${response.body}');
+    }
+    return json.decode(response.body) as Map<String, dynamic>;
+  }
+
+  // ── Coach demo videos (one per challenge per movement) ──────────────────
+
+  /// Upload (or replace) the demo with a video recorded or picked on the phone.
+  static Future<Map<String, dynamic>> setDemoVideo(
+      String challengeId, String movement, String videoPath) async {
+    final url =
+        Uri.parse('$baseUrl/api/challenges/$challengeId/demos/$movement/');
+    final request = http.MultipartRequest('PUT', url)
+      ..headers['Authorization'] = 'Bearer ${await _getAccessToken()}'
+      ..files.add(await http.MultipartFile.fromPath('video_file', videoPath));
+    final response = await http.Response.fromStream(await request.send());
+    _checkUnauthorized(response);
+    if (response.statusCode != 200) {
+      throw Exception('Failed to upload the demo: ${response.body}');
+    }
+    return json.decode(response.body) as Map<String, dynamic>;
+  }
+
+  /// Set (or replace) the demo with a link, e.g. a YouTube video.
+  static Future<Map<String, dynamic>> setDemoLink(
+      String challengeId, String movement, String link) async {
+    final url =
+        Uri.parse('$baseUrl/api/challenges/$challengeId/demos/$movement/');
+    final response = await http.put(
+      url,
+      headers: {
+        'Authorization': 'Bearer ${await _getAccessToken()}',
+        'Content-Type': 'application/json',
+      },
+      body: json.encode({'video_url': link}),
+    );
+    _checkUnauthorized(response);
+    if (response.statusCode != 200) {
+      throw Exception('Failed to save the demo link: ${response.body}');
+    }
+    return json.decode(response.body) as Map<String, dynamic>;
+  }
+
+  static Future<void> deleteDemo(String challengeId, String movement) async {
+    final url =
+        Uri.parse('$baseUrl/api/challenges/$challengeId/demos/$movement/');
+    final response = await http.delete(url,
+        headers: {'Authorization': 'Bearer ${await _getAccessToken()}'});
+    _checkUnauthorized(response);
+    if (response.statusCode != 204) {
+      throw Exception('Failed to remove the demo: ${response.body}');
+    }
+  }
+
   /// Returns `{results, hasMore, count}`.
-  static Future<Map<String, dynamic>> fetchUserChallenges({int page = 1}) async {
+  static Future<Map<String, dynamic>> fetchUserChallenges(
+      {int page = 1}) async {
     final url = Uri.parse('$baseUrl/api/challenges/my/?page=$page');
     final accessToken = await _getAccessToken();
 
@@ -232,7 +318,8 @@ class ApiService {
   }
 
   /// Returns `{results, hasMore, count}`.
-  static Future<Map<String, dynamic>> fetchFriendsChallenges({int page = 1}) async {
+  static Future<Map<String, dynamic>> fetchFriendsChallenges(
+      {int page = 1}) async {
     final url = Uri.parse('$baseUrl/api/challenges/friends/?page=$page');
     final accessToken = await _getAccessToken();
 
@@ -510,8 +597,7 @@ class ApiService {
   /// Get challenge leaderboard
   static Future<List<dynamic>> getChallengeLeaderboard(
       String challengeId) async {
-    final url =
-        Uri.parse('$baseUrl/api/challenges/$challengeId/leaderboard/');
+    final url = Uri.parse('$baseUrl/api/challenges/$challengeId/leaderboard/');
     final accessToken = await _getAccessToken();
 
     final response = await http.get(
@@ -578,8 +664,7 @@ class ApiService {
   /// Fetch the current user's progress in a challenge
   static Future<Map<String, dynamic>> fetchMyProgress(
       String challengeId) async {
-    final url =
-        Uri.parse('$baseUrl/api/challenges/$challengeId/my-progress/');
+    final url = Uri.parse('$baseUrl/api/challenges/$challengeId/my-progress/');
     final accessToken = await _getAccessToken();
     final response = await http.get(
       url,
@@ -643,8 +728,7 @@ class ApiService {
 
   /// Accept or decline a challenge invite
   static Future<void> respondToInvite(int inviteId, String action) async {
-    final url =
-        Uri.parse('$baseUrl/api/challenges/invites/$inviteId/respond/');
+    final url = Uri.parse('$baseUrl/api/challenges/invites/$inviteId/respond/');
     final accessToken = await _getAccessToken();
     final response = await http.post(
       url,
@@ -705,8 +789,7 @@ class ApiService {
 
   /// Poll video processing status
   static Future<Map<String, dynamic>> getVideoStatus(String videoId) async {
-    final url =
-        Uri.parse('$baseUrl/api/challenges/videos/$videoId/status/');
+    final url = Uri.parse('$baseUrl/api/challenges/videos/$videoId/status/');
     final accessToken = await _getAccessToken();
     final response = await http.get(
       url,
@@ -742,8 +825,8 @@ class ApiService {
     final response = await http.post(
       url,
       headers: {'Content-Type': 'application/json'},
-      body: json.encode(
-          {'uid': uid, 'token': token, 'new_password': newPassword}),
+      body: json
+          .encode({'uid': uid, 'token': token, 'new_password': newPassword}),
     );
     if (response.statusCode != 200) {
       final body = json.decode(response.body);

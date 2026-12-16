@@ -153,6 +153,22 @@ def notify_reel_posted(instance):
 
     from api.views.visibility import user_can_view_challenge_content
 
+    # The coach hears about attempts whose counts disagree: those are the
+    # ones waiting in their review queue (api/views/review_views.py).
+    coach = instance.challenge.created_by
+    if instance.counts_disagree and coach.pk != instance.user_id:
+        send_push(
+            user=coach,
+            title='Attempt to review',
+            body=(f'{instance.user.username} claimed {instance.claimed_reps}; '
+                  f'the counter saw {instance.detected_reps or 0} in "{instance.challenge.title}".'),
+            data={
+                'type': 'reel_needs_review',
+                'challenge_id': str(instance.challenge.pk),
+                'reel_id': str(instance.pk),
+            },
+        )
+
     for friend in User.objects.filter(pk__in=friend_ids):
         # Don't reveal a private challenge to friends who can't see it.
         if not user_can_view_challenge_content(friend, instance.challenge):
@@ -167,3 +183,24 @@ def notify_reel_posted(instance):
                 'reel_id': str(instance.pk),
             },
         )
+
+
+def notify_reel_reviewed(reel):
+    """Tell the athlete the coach ruled on their attempt."""
+    if reel.claimed_reps is not None and reel.verified_reps != reel.claimed_reps:
+        body = (f'Your coach counted {reel.verified_reps} (you entered '
+                f'{reel.claimed_reps}) in "{reel.challenge.title}".')
+    else:
+        body = f'Your coach confirmed {reel.verified_reps} in "{reel.challenge.title}".'
+    if reel.review_note:
+        body += f' Note: {reel.review_note}'
+    send_push(
+        user=reel.user,
+        title='Attempt reviewed',
+        body=body,
+        data={
+            'type': 'reel_reviewed',
+            'challenge_id': str(reel.challenge_id),
+            'reel_id': str(reel.pk),
+        },
+    )

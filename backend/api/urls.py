@@ -24,6 +24,8 @@ from api.views.friend_request_views import (
     SearchFriendsView,
 )
 from api.views.video_upload_views import VictoryReelUploadView, VideoStatusView
+from api.views.review_views import ChallengeReviewQueueView, ReviewReelView
+from api.views.demo_views import ChallengeDemoListView, ChallengeDemoView
 from api.views.challenge_video_views import MyChallengeUploadsView, VictoryReelView
 from api.views.friend_feed_views import FriendsChallengeFeedView, FriendsVictoryReelsView
 from api.views.rep_log_views import LogRepsView, MyProgressView
@@ -80,6 +82,10 @@ urlpatterns = [
     path('challenges/videos/<uuid:video_id>/status/', VideoStatusView.as_view(), name='video-status'),
     path('challenges/<uuid:challenge_id>/videos/', MyChallengeUploadsView.as_view(), name='challenge-video-list'),
     path('challenges/<uuid:challenge_id>/victory-reels/', VictoryReelView.as_view(), name='victory-reels'),
+    path('challenges/<uuid:challenge_id>/review/', ChallengeReviewQueueView.as_view(), name='challenge-review-queue'),
+    path('challenges/reels/<uuid:reel_id>/review/', ReviewReelView.as_view(), name='reel-review'),
+    path('challenges/<uuid:challenge_id>/demos/', ChallengeDemoListView.as_view(), name='challenge-demos'),
+    path('challenges/<uuid:challenge_id>/demos/<str:movement>/', ChallengeDemoView.as_view(), name='challenge-demo'),
 
     path('friends/request/', SendFriendRequestView.as_view(), name='send_friend_request'),
     path('friends/manage/<int:pk>/', ManageFriendRequestView.as_view(), name='manage_friend_request'),

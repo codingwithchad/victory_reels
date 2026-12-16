@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from api.models.challenge import (
     Challenge,
+    ChallengeDemo,
     ChallengeParticipant,
     ChallengeInvite,
     RepLog,
@@ -10,12 +11,29 @@ from api.models.challenge import (
 )
 
 
+def _is_coach(serializer, obj):
+    request = serializer.context.get('request')
+    return bool(request and request.user.is_authenticated
+                and obj.created_by_id == request.user.id)
+
+
 class ChallengeSerializer(serializers.ModelSerializer):
     created_by = serializers.StringRelatedField(read_only=True)
+    # The creator coaches the challenge; taking part is their choice.
+    join_as_participant = serializers.BooleanField(write_only=True, default=True)
+    is_coach = serializers.SerializerMethodField()
+    effective_depth_angle = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Challenge
         fields = '__all__'
+
+    def get_is_coach(self, obj):
+        return _is_coach(self, obj)
+
+    def create(self, validated_data):
+        validated_data.pop('join_as_participant', None)
+        return super().create(validated_data)
 
     def validate_challenge_type(self, value):
         from api.models.challenge import Challenge as ChallengeModel
@@ -46,6 +64,21 @@ class ChallengeSerializer(serializers.ModelSerializer):
                 {'open_to_gym': 'Only a gym challenge can be opened to the gym.'}
             )
 
+        depth = data.get('depth_angle')
+        if depth is not None:
+            movement = data.get('challenge_type')
+            limits = Challenge.DEPTH_ANGLE_RANGES.get(movement)
+            if limits is None:
+                raise serializers.ValidationError(
+                    {'depth_angle': f'{movement} has no depth standard.'}
+                )
+            low, high = limits
+            if not low <= depth <= high:
+                raise serializers.ValidationError(
+                    {'depth_angle': f'For {movement} the depth angle must be '
+                                    f'between {low} and {high} degrees.'}
+                )
+
         start_date = data.get('start_date')
         end_date = data.get('end_date')
         if start_date and end_date and end_date < start_date:
@@ -72,10 +105,23 @@ class ChallengeSerializer(serializers.ModelSerializer):
         return data
 
 
+class ChallengeDemoSerializer(serializers.ModelSerializer):
+    """A coach's demo of one movement: a video file or a link."""
+    video = serializers.FileField(source='video_file', read_only=True)
+
+    class Meta:
+        model = ChallengeDemo
+        fields = ['id', 'challenge', 'movement', 'video', 'video_url', 'updated_at']
+        read_only_fields = fields
+
+
 class ChallengeDetailSerializer(serializers.ModelSerializer):
     participants_count = serializers.IntegerField(source='challengeparticipant_set.count', read_only=True)
     is_active = serializers.SerializerMethodField()
-    is_participant = serializers.SerializerMethodField()  # NEW field
+    is_participant = serializers.SerializerMethodField()
+    is_coach = serializers.SerializerMethodField()
+    effective_depth_angle = serializers.IntegerField(read_only=True)
+    demos = ChallengeDemoSerializer(many=True, read_only=True)
     victory_reels = serializers.SerializerMethodField()
 
     class Meta:
@@ -84,9 +130,13 @@ class ChallengeDetailSerializer(serializers.ModelSerializer):
             'id', 'title', 'description', 'challenge_type', 'reps_required',
             'daily_reps_required', 'scoring_type', 'start_date', 'end_date',
             'start_time', 'end_time', 'duration', 'attempt_seconds', 'difficulty', 'image',
-            'max_participants', 'gym', 'open_to_gym', 'created_by', 'created_at', 'is_active',
-            'participants_count', 'is_participant', 'victory_reels'
+            'max_participants', 'gym', 'open_to_gym', 'depth_angle', 'effective_depth_angle',
+            'created_by', 'created_at', 'is_active', 'participants_count', 'is_participant',
+            'is_coach', 'demos', 'victory_reels'
         ]
+
+    def get_is_coach(self, obj):
+        return _is_coach(self, obj)
 
     def get_is_active(self, obj):
         return obj.is_active()
@@ -142,7 +192,9 @@ class VictoryReelSerializer(serializers.ModelSerializer):
 
     class Meta:
        model = VictoryReel
-       fields = ['id', 'challenge', 'user', 'video', 'caption', 'detected_reps', 'claimed_reps', 'rep_timestamps', 'share_with_gym', 'created_at', 'is_locked']
+       fields = ['id', 'challenge', 'user', 'video', 'caption', 'detected_reps', 'claimed_reps',
+                 'rep_timestamps', 'share_with_gym', 'verified_reps', 'review_note',
+                 'reviewed_at', 'created_at', 'is_locked']
        read_only_fields = fields
 
     def get_is_locked(self, obj):
@@ -157,10 +209,17 @@ class VictoryReelSerializer(serializers.ModelSerializer):
         # A locked reel must not leak its content: the client only gets enough
         # to draw the "post to unlock" placeholder. Enforced here, not in the app.
         if data.get('is_locked'):
-            for field in ('video', 'caption', 'detected_reps', 'claimed_reps'):
+            for field in ('video', 'caption', 'detected_reps', 'claimed_reps',
+                          'verified_reps', 'review_note', 'reviewed_at'):
                 data[field] = None
             data['rep_timestamps'] = []
         return data
+
+
+class ReelReviewSerializer(serializers.Serializer):
+    """The coach's ruling on one attempt."""
+    verified_reps = serializers.IntegerField(min_value=0, max_value=10000)
+    review_note = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
 
 
 class RepLogSerializer(serializers.ModelSerializer):

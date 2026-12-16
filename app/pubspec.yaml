@@ -50,6 +50,10 @@ dependencies:
   path: ^1.9.0
   http: ^1.2.0
   google_mlkit_pose_detection: ^0.14.0
+  # Sound cues while recording (depth tick, rep chime).
+  audioplayers: ^6.1.0
+  # Opens a coach's linked demo video (e.g. YouTube).
+  url_launcher: ^6.3.0
 
 dev_dependencies:
   flutter_test:
@@ -78,6 +82,7 @@ flutter:
     - assets/onboarding1.jpg
     - assets/onboarding2.jpg
     - assets/challenges/sample_challenge.jpg
+    - assets/sounds/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

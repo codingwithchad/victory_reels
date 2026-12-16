@@ -3,6 +3,9 @@ import 'package:victoryreelsapp/services/api_service.dart';
 import 'package:victoryreelsapp/screens/challenges/leaderboard_screen.dart';
 import 'package:victoryreelsapp/screens/challenges/victory_reel_recording_screen.dart';
 import 'package:victoryreelsapp/screens/challenges/victory_reel_feed_screen.dart';
+import 'package:victoryreelsapp/screens/challenges/coach_review_screen.dart';
+import 'package:victoryreelsapp/services/depth_standard.dart';
+import 'package:victoryreelsapp/widgets/challenge/demo_video.dart';
 
 class ChallengeDetailsScreen extends StatefulWidget {
   final String challengeId;
@@ -23,6 +26,14 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
   String? errorMessage;
   Map<String, dynamic>? challengeDetails;
   bool isParticipant = false;
+
+  /// The creator coaches the challenge, whether or not they take part.
+  bool isCoach = false;
+  List<ChallengeDemo> _demos = [];
+  bool _savingDemo = false;
+
+  String? get _movement => challengeDetails?['challenge_type']?.toString();
+  ChallengeDemo? get _demo => ChallengeDemo.find(_demos, _movement);
 
   // Rep logging
   Map<String, dynamic>? _progress;
@@ -52,6 +63,8 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
       setState(() {
         challengeDetails = details;
         isParticipant = details['is_participant'] == true;
+        isCoach = details['is_coach'] == true;
+        _demos = ChallengeDemo.listFrom(details['demos']);
         isLoading = false;
       });
       if (details['is_participant'] == true) _loadProgress();
@@ -138,6 +151,8 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
           exerciseType: challengeDetails?['challenge_type']?.toString(),
           recordingSeconds:
               attemptSeconds is int && attemptSeconds > 0 ? attemptSeconds : 20,
+          depthAngle: challengeDetails?['depth_angle'] as int?,
+          demo: _demo,
         ),
       ),
     );
@@ -145,6 +160,130 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
 
   void _onJoinChallengePressed() async {
     await _joinChallenge();
+  }
+
+  void _openReview() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CoachReviewScreen(
+          challengeId: widget.challengeId,
+          challengeTitle: widget.challengeTitle,
+          unit: _movement == 'Plank' ? 'seconds' : 'reps',
+        ),
+      ),
+    );
+  }
+
+  /// The coach records, uploads, links, or removes the demo.
+  Future<void> _editDemo() async {
+    final movement = _movement;
+    if (movement == null) return;
+    final choice = await pickDemo(
+      context,
+      movement: movement,
+      canRemove: _demo != null,
+      removeRequested: () => _removeDemo(movement),
+    );
+    if (choice == null) return;
+    setState(() => _savingDemo = true);
+    try {
+      final demo = await choice.save(widget.challengeId, movement);
+      if (!mounted) return;
+      setState(() {
+        _demos = [..._demos.where((d) => d.movement != movement), demo];
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Demo saved. Athletes can watch it now.')),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't save the demo. Try again.")),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingDemo = false);
+    }
+  }
+
+  Future<void> _removeDemo(String movement) async {
+    try {
+      await ApiService.deleteDemo(widget.challengeId, movement);
+      if (mounted) {
+        setState(() =>
+            _demos = _demos.where((d) => d.movement != movement).toList());
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't remove the demo.")),
+        );
+      }
+    }
+  }
+
+  /// What the coach can do: review attempts and set the demo.
+  Widget _coachPanel() {
+    return Container(
+      key: const ValueKey('coach-panel'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.blue.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.blue.shade100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.sports, color: Colors.blue),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isParticipant
+                      ? 'You coach this challenge and take part'
+                      : 'You coach this challenge',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'You see every attempt and decide which counts stand.',
+            style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+          ),
+          const SizedBox(height: 10),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.blue,
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(44),
+            ),
+            icon: const Icon(Icons.fact_check_outlined),
+            label: const Text('Review attempts'),
+            onPressed: _openReview,
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(44)),
+            icon: _savingDemo
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : Icon(_demo == null ? Icons.add : Icons.edit),
+            label: Text(_demo == null
+                ? 'Add a ${_movement?.toLowerCase() ?? ''} demo'
+                : 'Change the demo (${_demo!.isLink ? 'link' : 'video'})'),
+            onPressed: _savingDemo ? null : _editDemo,
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _progressSummaryWidget() => _ProgressSummary(progress: _progress!);
@@ -168,7 +307,6 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     if (isLoading) {
-
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
@@ -254,6 +392,16 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
                 _detailsRow('Attempt Length',
                     '${details['attempt_seconds'] ?? 20} seconds'),
                 _detailsRow('Difficulty', difficulty),
+                if (DepthStandard.forMovement(challengeType) case final std?)
+                  _detailsRow(
+                      'Depth standard',
+                      std.describe(
+                          std.effectiveAngle(details['depth_angle'] as int?))),
+
+                if (isCoach) ...[
+                  const SizedBox(height: 16),
+                  _coachPanel(),
+                ],
 
                 // ── Rep logging (participants only) ──────────────────────
                 if (isParticipant) ...[
@@ -262,8 +410,7 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
                   const SizedBox(height: 12),
 
                   // Streak + total
-                  if (_progress != null)
-                    _ProgressSummary(progress: _progress!),
+                  if (_progress != null) _ProgressSummary(progress: _progress!),
 
                   const SizedBox(height: 16),
 
@@ -316,14 +463,12 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
                           children: [
                             Text(log['logged_at'].toString(),
                                 style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 13)),
+                                    color: Colors.grey.shade600, fontSize: 13)),
                             const Spacer(),
                             Text(
                               '${log['reps_completed']} reps',
                               style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13),
+                                  fontWeight: FontWeight.w600, fontSize: 13),
                             ),
                           ],
                         ),
@@ -335,6 +480,10 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
                 ],
 
                 const SizedBox(height: 16),
+                if (_demo != null) ...[
+                  WatchDemoButton(demo: _demo),
+                  const SizedBox(height: 12),
+                ],
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.deepPurple,
@@ -354,8 +503,11 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
                   ),
                   icon: Icon(
                       isParticipant ? Icons.videocam : Icons.person_add_alt),
-                  label: Text(
-                      isParticipant ? 'Record Your Attempt' : 'Join Challenge'),
+                  label: Text(isParticipant
+                      ? 'Record Your Attempt'
+                      : isCoach
+                          ? 'Take part yourself'
+                          : 'Join Challenge'),
                   onPressed: isParticipant
                       ? _onRecordAttempt
                       : _onJoinChallengePressed,
@@ -453,11 +605,10 @@ class _StatChip extends StatelessWidget {
           Text(icon, style: const TextStyle(fontSize: 18)),
           const SizedBox(height: 2),
           Text(value,
-              style: const TextStyle(
-                  fontWeight: FontWeight.bold, fontSize: 14)),
-          Text(label,
               style:
-                  TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          Text(label,
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
         ],
       ),
     );

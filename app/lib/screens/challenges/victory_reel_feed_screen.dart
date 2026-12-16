@@ -370,6 +370,27 @@ class _VictoryReelCardState extends State<VictoryReelCard> {
                 ],
               ),
             ),
+          // The coach's ruling, once they've watched it.
+          if (widget.reel.isReviewed)
+            Padding(
+              padding: const EdgeInsets.only(top: 4.0),
+              child: Row(
+                children: [
+                  const Icon(Icons.verified, color: Colors.lightBlueAccent, size: 16),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Coach counted ${widget.reel.verifiedReps}'
+                      '${widget.reel.reviewNote != null ? ' · ${widget.reel.reviewNote}' : ''}',
+                      style: const TextStyle(
+                          color: Colors.lightBlueAccent,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (widget.reel.caption != null && widget.reel.caption!.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4.0),
