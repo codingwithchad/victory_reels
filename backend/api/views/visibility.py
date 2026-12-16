@@ -13,9 +13,10 @@
 #      can mark a gym challenge `open_to_gym`, and each athlete can mark a reel
 #      `share_with_gym`. Only when BOTH are set is that reel visible, unlocked,
 #      to every member of the gym, including participants who haven't posted.
-#   4. The challenge's coach (its creator) sees every posted reel, unlocked,
-#      so they can review attempts. Taking part is optional for the coach:
-#      a gym coach usually doesn't, a friend running the group may.
+#   4. The coaches assigned to run a challenge (Challenge.coaches) see every
+#      posted reel, unlocked, so they can review attempts. Being a coach at
+#      the gym isn't enough: only the challenge's own coaches. Taking part as
+#      an athlete is separate and optional. Roles live in api/coaching.py.
 #
 # Every endpoint that returns challenge content goes through these helpers so
 # the rule is enforced in exactly one place, server-side. "Today" is the
@@ -35,8 +36,9 @@ def is_challenge_participant(user, challenge):
 
 
 def is_challenge_coach(user, challenge):
-    """The coach is the challenge's creator, whether or not they take part."""
-    return challenge.created_by_id == user.id
+    """Assigned to run this challenge (whether or not they take part)."""
+    from api.coaching import is_challenge_coach as _is_coach
+    return _is_coach(user, challenge)
 
 
 def is_gym_member(user, challenge):
@@ -54,7 +56,7 @@ def is_open_to_gym(challenge):
 
 
 def user_can_view_challenge_content(user, challenge):
-    """The coach and participants always; other gym members only if the
+    """Its coaches and participants always; other gym members only if the
     coach opened it."""
     return (
         is_challenge_coach(user, challenge)
@@ -80,7 +82,7 @@ def discoverable_challenges_q(user):
 def participant_content_q(user, prefix='challenge__'):
     """Content (feed posts) only the challenge's participants and coach may see."""
     return (Q(**{f'{prefix}challengeparticipant__user': user})
-            | Q(**{f'{prefix}created_by': user}))
+            | Q(**{f'{prefix}coaches': user}))
 
 
 # A reel both sides opted in to share with the gym.
@@ -99,7 +101,7 @@ def viewable_reels_q(user):
     posted = Q(status=VictoryReel.STATUS_PROCESSED)
     return posted & (
         Q(challenge__challengeparticipant__user=user)
-        | Q(challenge__created_by=user)
+        | Q(challenge__coaches=user)
         | (SHARED_REEL_Q & Q(challenge__gym__memberships__user=user))
     )
 
@@ -120,12 +122,16 @@ def reel_locked_for(user, reel, cache=None):
     """Post-to-unlock, per day. Your own reels, shared reels, and every reel
     in a challenge you coach are never locked; anything else stays locked
     until you've posted in that challenge today. `cache` (challenge_id ->
-    posted today?) saves queries in lists."""
-    if (reel.user_id == user.id or is_shared_reel(reel)
-            or is_challenge_coach(user, reel.challenge)):
+    unlocked?) saves queries in lists."""
+    if reel.user_id == user.id or is_shared_reel(reel):
         return False
+
+    def unlocked():
+        return (is_challenge_coach(user, reel.challenge)
+                or has_posted_today(user, reel.challenge_id))
+
     if cache is None:
-        return not has_posted_today(user, reel.challenge_id)
+        return not unlocked()
     if reel.challenge_id not in cache:
-        cache[reel.challenge_id] = has_posted_today(user, reel.challenge_id)
+        cache[reel.challenge_id] = unlocked()
     return not cache[reel.challenge_id]

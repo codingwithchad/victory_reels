@@ -1,15 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:victoryreelsapp/models/coach.dart';
 import 'package:victoryreelsapp/services/api_service.dart';
-import 'package:victoryreelsapp/screens/challenges/challenge_details_screen.dart';
 import 'package:victoryreelsapp/services/depth_standard.dart';
 import 'package:victoryreelsapp/services/exercise_tracker.dart';
 import 'package:victoryreelsapp/widgets/challenge/demo_video.dart';
 import 'package:victoryreelsapp/widgets/victory_reel_recording/depth_gauge.dart';
 
+/// Creating a challenge: in the coach section, for a gym's coaches and
+/// admins only (the server checks too). Pops with true once created.
 class CreateChallengeScreen extends StatefulWidget {
-  const CreateChallengeScreen({super.key});
+  /// Most athletes in one challenge. Mirrors Challenge.MAX_PARTICIPANTS_LIMIT
+  /// on the server.
+  static const int maxParticipants = 12;
+
+  final CoachAccess access;
+  const CreateChallengeScreen({super.key, required this.access});
 
   @override
   State<CreateChallengeScreen> createState() => _CreateChallengeScreenState();
@@ -45,9 +52,15 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
   late TextEditingController _titleController;
   bool _titleEdited = false;
 
-  // Step 5 — invite gym-mates + start date. (Friends UI hidden — the gym
-  // is the social boundary.)
-  String? _gymId;
+  // Step 6 — gym, who runs it, invites, start date. (Friends UI hidden —
+  // the gym is the social boundary.)
+  late CoachGym _gym = widget.access.staffGyms.first;
+  // The gym's coaches and admins, to choose who runs the challenge.
+  List<StaffMember> _staff = [];
+  // Who runs it. Starts as you; an admin may hand it to other coaches.
+  late final Set<int> _coachIds = {
+    if (widget.access.userId != null) widget.access.userId!,
+  };
   List<Map<String, dynamic>> _gymMates = [];
   final Set<String> _selectedMateIds = {};
   bool _loadingGymMates = false;
@@ -56,9 +69,10 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
   // Private by default. When on, each athlete may opt in to share their
   // reel with the whole gym (they still choose per attempt).
   bool _openToGym = false;
-  // The creator always coaches. Taking part is their choice: a gym coach
-  // running it for members may not; a friend running the group usually does.
-  bool _joinAsParticipant = true;
+  // Taking part as an athlete is separate from coaching and optional: a gym
+  // coach running it for members usually doesn't; a friend running the
+  // group usually does.
+  bool _joinAsParticipant = false;
 
   @override
   void initState() {
@@ -120,28 +134,37 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
     }
   }
 
+  /// The chosen gym's members (to invite) and staff (to run it).
   Future<void> _loadGymMates() async {
     setState(() => _loadingGymMates = true);
     try {
-      final gyms = await ApiService.fetchMyGyms();
-      if (gyms.isEmpty) {
-        setState(() {
-          _gymId = null;
-          _gymMates = [];
-          _loadingGymMates = false;
-        });
-        return;
-      }
-      final gymId = gyms.first['id'].toString();
-      final list = await ApiService.fetchGymMembers(gymId);
+      final mates = await ApiService.fetchGymMembers(_gym.id);
+      final staff = await ApiService.fetchGymStaff(_gym.id);
+      if (!mounted) return;
       setState(() {
-        _gymId = gymId;
-        _gymMates = List<Map<String, dynamic>>.from(list);
+        _gymMates = List<Map<String, dynamic>>.from(mates);
+        _staff = staff
+            .map((m) => StaffMember.fromJson(m as Map<String, dynamic>))
+            .where((m) => m.isStaff)
+            .toList();
         _loadingGymMates = false;
       });
     } catch (_) {
-      setState(() => _loadingGymMates = false);
+      if (mounted) setState(() => _loadingGymMates = false);
     }
+  }
+
+  void _changeGym(CoachGym gym) {
+    setState(() {
+      _gym = gym;
+      _selectedMateIds.clear();
+      _coachIds
+        ..clear()
+        ..addAll([if (widget.access.userId != null) widget.access.userId!]);
+      _gymMates = [];
+      _staff = [];
+    });
+    _loadGymMates();
   }
 
   Future<void> _createChallenge() async {
@@ -149,8 +172,6 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
     try {
       final start = _startDate;
       final end = start.add(Duration(days: _durationDays));
-      final maxParticipants =
-          _selectedMateIds.length + (_joinAsParticipant ? 1 : 0);
       final hasDepth = DepthStandard.forMovement(_challengeType) != null;
 
       final data = {
@@ -161,13 +182,15 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
         'attempt_seconds': _attemptSeconds,
         'start_date': DateFormat('yyyy-MM-dd').format(start),
         'end_date': DateFormat('yyyy-MM-dd').format(end),
-        // At least one spot, so a coach-only challenge can still be joined.
-        'max_participants': maxParticipants < 1 ? 1 : maxParticipants,
+        // Every spot open: invited athletes and gym members who find it
+        // can join until it's full.
+        'max_participants': CreateChallengeScreen.maxParticipants,
         'join_as_participant': _joinAsParticipant,
         if (hasDepth && _depthAngle != null) 'depth_angle': _depthAngle,
-        // Attach to the creator's gym: only its members can find and join it.
-        if (_gymId != null) 'gym': _gymId,
-        if (_gymId != null) 'open_to_gym': _openToGym,
+        // Only this gym's members can find and join it.
+        'gym': _gym.id,
+        'open_to_gym': _openToGym,
+        if (_coachIds.isNotEmpty) 'coach_ids': _coachIds.toList(),
       };
 
       final result = await ApiService.createChallenge(data);
@@ -191,15 +214,8 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
       }
 
       if (!mounted) return;
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ChallengeDetailsScreen(
-            challengeId: challengeId,
-            challengeTitle: result['title']?.toString() ?? '',
-          ),
-        ),
-      );
+      _showError('"${result['title']}" is live.');
+      Navigator.pop(context, true);
     } catch (e) {
       setState(() => _isCreating = false);
       _showError('Failed to create challenge. Please try again.');
@@ -296,13 +312,33 @@ class _CreateChallengeScreenState extends State<CreateChallengeScreen> {
             selected: _selectedMateIds,
             startDate: _startDate,
             onToggleMate: (id) => setState(() {
-              _selectedMateIds.contains(id)
-                  ? _selectedMateIds.remove(id)
-                  : _selectedMateIds.add(id);
+              final spots = CreateChallengeScreen.maxParticipants -
+                  (_joinAsParticipant ? 1 : 0);
+              if (_selectedMateIds.contains(id)) {
+                _selectedMateIds.remove(id);
+              } else if (_selectedMateIds.length < spots) {
+                _selectedMateIds.add(id);
+              } else {
+                _showError(
+                    'A challenge holds ${CreateChallengeScreen.maxParticipants} athletes.');
+              }
             }),
             onStartToday: () => setState(() => _startDate = DateTime.now()),
             onPickDate: _pickDate,
-            hasGym: _gymId != null,
+            gyms: widget.access.staffGyms,
+            gym: _gym,
+            onGymChanged: _changeGym,
+            staff: _staff,
+            coachIds: _coachIds,
+            myId: widget.access.userId,
+            onToggleCoach: (id) => setState(() {
+              // Someone has to run it.
+              if (_coachIds.contains(id)) {
+                if (_coachIds.length > 1) _coachIds.remove(id);
+              } else {
+                _coachIds.add(id);
+              }
+            }),
             openToGym: _openToGym,
             onOpenToGymChanged: (v) => setState(() => _openToGym = v),
             joinAsParticipant: _joinAsParticipant,
@@ -893,7 +929,13 @@ class _StepInvite extends StatelessWidget {
   final ValueChanged<String> onToggleMate;
   final VoidCallback onStartToday;
   final VoidCallback onPickDate;
-  final bool hasGym;
+  final List<CoachGym> gyms;
+  final CoachGym gym;
+  final ValueChanged<CoachGym> onGymChanged;
+  final List<StaffMember> staff;
+  final Set<int> coachIds;
+  final int? myId;
+  final ValueChanged<int> onToggleCoach;
   final bool openToGym;
   final ValueChanged<bool> onOpenToGymChanged;
   final bool joinAsParticipant;
@@ -907,7 +949,13 @@ class _StepInvite extends StatelessWidget {
     required this.onToggleMate,
     required this.onStartToday,
     required this.onPickDate,
-    required this.hasGym,
+    required this.gyms,
+    required this.gym,
+    required this.onGymChanged,
+    required this.staff,
+    required this.coachIds,
+    required this.myId,
+    required this.onToggleCoach,
     required this.openToGym,
     required this.onOpenToGymChanged,
     required this.joinAsParticipant,
@@ -935,9 +983,57 @@ class _StepInvite extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                   color: Colors.white)),
           const SizedBox(height: 8),
-          const Text('Pick gym-mates to challenge, then set a start date.',
+          const Text(
+              'Pick who runs it and who to invite, then set a start date.',
               style: TextStyle(fontSize: 16, color: Colors.white54)),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
+
+          if (gyms.length > 1)
+            DropdownButton<String>(
+              value: gym.id,
+              isExpanded: true,
+              dropdownColor: const Color(0xFF1C1C1E),
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+              items: gyms
+                  .map(
+                      (g) => DropdownMenuItem(value: g.id, child: Text(g.name)))
+                  .toList(),
+              onChanged: (id) =>
+                  onGymChanged(gyms.firstWhere((g) => g.id == id)),
+            ),
+
+          // Who runs it: any of the gym's coaches and admins.
+          const Text('Coaches running it',
+              style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white70)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: (staff.isEmpty && myId != null
+                    ? [StaffMember(id: myId!, username: 'You', role: 'coach')]
+                    : staff)
+                .map((m) => FilterChip(
+                      key: ValueKey('coach-chip-${m.id}'),
+                      label: Text(m.id == myId ? 'You' : '@${m.username}'),
+                      selected: coachIds.contains(m.id),
+                      onSelected: (_) => onToggleCoach(m.id),
+                      selectedColor: Colors.teal,
+                      backgroundColor: const Color(0xFF1C1C1E),
+                      labelStyle: const TextStyle(color: Colors.white),
+                      checkmarkColor: Colors.white,
+                    ))
+                .toList(),
+          ),
+          const SizedBox(height: 12),
+          const Text('Invite gym-mates',
+              style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white70)),
+          const SizedBox(height: 6),
 
           // Gym-mates list
           if (loading)
@@ -991,7 +1087,7 @@ class _StepInvite extends StatelessWidget {
 
           const SizedBox(height: 16),
 
-          // You always coach; competing is optional.
+          // Coaching and competing are separate; competing is optional.
           SwitchListTile(
             key: const ValueKey('join-as-participant'),
             contentPadding: EdgeInsets.zero,
@@ -1002,28 +1098,25 @@ class _StepInvite extends StatelessWidget {
                 style: TextStyle(color: Colors.white)),
             subtitle: Text(
                 joinAsParticipant
-                    ? 'You compete and coach: you record attempts and '
-                        'review everyone\'s.'
-                    : "You only coach: you see and review every attempt "
-                        "but don't record your own. You can join later.",
+                    ? 'You also record your own attempts, like any athlete.'
+                    : "You don't record attempts. You can join later.",
                 style: const TextStyle(color: Colors.white38)),
           ),
 
           // Coach's half of the opt-in: allow athletes to share with the gym.
-          if (hasGym)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: openToGym,
-              onChanged: onOpenToGymChanged,
-              activeColor: Colors.blue,
-              title: const Text('Let athletes share with the gym',
-                  style: TextStyle(color: Colors.white)),
-              subtitle: const Text(
-                  'Off: only participants see attempts, after posting their '
-                  'own that day. On: each athlete can choose to show their '
-                  'attempt to every gym member.',
-                  style: TextStyle(color: Colors.white38)),
-            ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: openToGym,
+            onChanged: onOpenToGymChanged,
+            activeColor: Colors.blue,
+            title: const Text('Let athletes share with the gym',
+                style: TextStyle(color: Colors.white)),
+            subtitle: const Text(
+                'Off: only participants see attempts, after posting their '
+                'own that day. On: each athlete can choose to show their '
+                'attempt to every gym member.',
+                style: TextStyle(color: Colors.white38)),
+          ),
 
           // Start date row
           const Text('Start date',

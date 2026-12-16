@@ -31,17 +31,8 @@ def get_user_friends(user):
     return [f.user2 if f.user1 == user else f.user1 for f in friendships]
 
 
-class ChallengeCreateView(generics.CreateAPIView):
-    serializer_class = ChallengeSerializer
-    permission_classes = [IsAuthenticated]
-
-    def perform_create(self, serializer):
-        # The creator is the coach. They take part too unless they opt out
-        # (a gym coach running it for members usually doesn't).
-        join = serializer.validated_data.get('join_as_participant', True)
-        challenge = serializer.save(created_by=self.request.user)
-        if join:
-            ChallengeParticipant.objects.create(user=self.request.user, challenge=challenge)
+# Challenges are created and managed in the coach section
+# (api/views/coach_views.py); athletes find, join and record.
 
 
 class ChallengeDetailView(generics.RetrieveAPIView):
@@ -89,15 +80,10 @@ class UserChallengesView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        # Challenges you take part in, plus the ones you coach.
-        user = self.request.user
-        return (
-            Challenge.objects.filter(
-                models.Q(challengeparticipant__user=user) | models.Q(created_by=user)
-            )
-            .distinct()
-            .order_by('id')
-        )
+        # Challenges you take part in. The ones you coach are in the coach
+        # section.
+        return Challenge.objects.filter(
+            challengeparticipant__user=self.request.user).order_by('id')
 
 
 class FriendsChallengesView(generics.ListAPIView):

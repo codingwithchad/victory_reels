@@ -38,7 +38,7 @@ class GetHelpScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(8.0),
                 child: const Text(
-                    "To create a challenge, go to the 'Create' tab and follow the instructions."),
+                    "Challenges are created by your gym's coaches. If you coach, open Profile, then Coach section. To start your own group, start a gym from My Gym: you become its admin and can create challenges."),
               )
             ],
           ),

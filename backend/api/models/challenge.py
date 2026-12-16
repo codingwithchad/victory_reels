@@ -13,7 +13,9 @@ class Challenge(models.Model):
         (PLANK, 'Plank'),
     ]
 
-    MAX_PARTICIPANTS_LIMIT = 4
+    # Kept small while the app runs on one machine; the code is written to
+    # scale past it (bulk queries, pagination), so raising it is a setting.
+    MAX_PARTICIPANTS_LIMIT = 12
 
     # Rep counting thresholds (degrees), mirrored in the app's
     # exercise_tracker.dart. A rep counts when the joint angle drops below
@@ -57,9 +59,14 @@ class Challenge(models.Model):
     # means the app's default for the movement (DEFAULT_DEPTH_ANGLES). Plank
     # has no depth, so it stays null.
     depth_angle = models.PositiveSmallIntegerField(null=True, blank=True)
-    # The creator is the challenge's coach: they can always see and review
-    # every attempt. Taking part themselves is optional (ChallengeParticipant).
+    # Who set it up (a gym coach or admin). Not necessarily who runs it.
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    # The coaches running it: they see every attempt, unlocked, and share one
+    # review list. Chosen from the gym's coaches and admins. Taking part as an
+    # athlete is separate (ChallengeParticipant) and optional.
+    coaches = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, related_name='coached_challenges', blank=True,
+    )
     created_at = models.DateTimeField(auto_now_add=True)    
 
     class Meta:
@@ -185,6 +192,14 @@ class VictoryReel(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = VictoryReelQuerySet.as_manager()
+
+    class Meta:
+        indexes = [
+            # Feeds, unlocks and the coach review list all ask for one
+            # challenge's posted reels in time order.
+            models.Index(fields=['challenge', 'status', 'created_at'],
+                         name='reel_challenge_status_time'),
+        ]
 
     @property
     def counts_disagree(self):

@@ -6,7 +6,6 @@ from api.views import (
 )
 from rest_framework_simplejwt.views import TokenRefreshView
 from api.views.challenge_views import (
-    ChallengeCreateView,
     ChallengeDetailView,
     PublicChallengesView,
     UserChallengesView,
@@ -24,8 +23,17 @@ from api.views.friend_request_views import (
     SearchFriendsView,
 )
 from api.views.video_upload_views import VictoryReelUploadView, VideoStatusView
-from api.views.review_views import ChallengeReviewQueueView, ReviewReelView
-from api.views.demo_views import ChallengeDemoListView, ChallengeDemoView
+from api.views.demo_views import ChallengeDemoListView
+from api.views.coach_views import (
+    CoachMeView,
+    CoachChallengeListCreateView,
+    CoachChallengeDetailView,
+    CoachDemoView,
+    CoachReviewListView,
+    CoachReviewReelView,
+    GymStaffView,
+    GymMemberRoleView,
+)
 from api.views.challenge_video_views import MyChallengeUploadsView, VictoryReelView
 from api.views.friend_feed_views import FriendsChallengeFeedView, FriendsVictoryReelsView
 from api.views.rep_log_views import LogRepsView, MyProgressView
@@ -69,7 +77,6 @@ urlpatterns = [
     path('user/change-password/', ChangePasswordView.as_view(), name='change-password'),
     path('user/statistics/', UserStatisticsView.as_view(), name='user-statistics'),
 
-    path('challenges/create/', ChallengeCreateView.as_view(), name='challenge-create'),
     path('challenges/<uuid:pk>/', ChallengeDetailView.as_view(), name='challenge-detail'),
     path('challenges/public/', PublicChallengesView.as_view(), name='public-challenges'),
     path('challenges/my/', UserChallengesView.as_view(), name='user-challenges'),
@@ -82,10 +89,7 @@ urlpatterns = [
     path('challenges/videos/<uuid:video_id>/status/', VideoStatusView.as_view(), name='video-status'),
     path('challenges/<uuid:challenge_id>/videos/', MyChallengeUploadsView.as_view(), name='challenge-video-list'),
     path('challenges/<uuid:challenge_id>/victory-reels/', VictoryReelView.as_view(), name='victory-reels'),
-    path('challenges/<uuid:challenge_id>/review/', ChallengeReviewQueueView.as_view(), name='challenge-review-queue'),
-    path('challenges/reels/<uuid:reel_id>/review/', ReviewReelView.as_view(), name='reel-review'),
     path('challenges/<uuid:challenge_id>/demos/', ChallengeDemoListView.as_view(), name='challenge-demos'),
-    path('challenges/<uuid:challenge_id>/demos/<str:movement>/', ChallengeDemoView.as_view(), name='challenge-demo'),
 
     path('friends/request/', SendFriendRequestView.as_view(), name='send_friend_request'),
     path('friends/manage/<int:pk>/', ManageFriendRequestView.as_view(), name='manage_friend_request'),
@@ -111,6 +115,16 @@ urlpatterns = [
     path('gyms/<uuid:gym_id>/victory-reels/', GymVictoryReelsView.as_view(), name='gym-victory-reels'),
     path('gyms/<uuid:gym_id>/challenges/', GymChallengesView.as_view(), name='gym-challenges'),
     path('gyms/<uuid:gym_id>/members/', GymMembersView.as_view(), name='gym-members'),
+
+    # The coach section (gym coaches and admins only; see api/coaching.py).
+    path('coach/me/', CoachMeView.as_view(), name='coach-me'),
+    path('coach/challenges/', CoachChallengeListCreateView.as_view(), name='coach-challenges'),
+    path('coach/challenges/<uuid:pk>/', CoachChallengeDetailView.as_view(), name='coach-challenge'),
+    path('coach/challenges/<uuid:challenge_id>/demos/<str:movement>/', CoachDemoView.as_view(), name='coach-demo'),
+    path('coach/reviews/', CoachReviewListView.as_view(), name='coach-reviews'),
+    path('coach/reviews/<uuid:reel_id>/', CoachReviewReelView.as_view(), name='coach-review'),
+    path('coach/gyms/<uuid:gym_id>/staff/', GymStaffView.as_view(), name='coach-gym-staff'),
+    path('coach/gyms/<uuid:gym_id>/staff/<int:user_id>/', GymMemberRoleView.as_view(), name='coach-gym-member-role'),
 
     path('notifications/', NotificationListView.as_view(), name='notification-list'),
     path('notifications/register-device/', RegisterDeviceView.as_view(), name='register-device'),

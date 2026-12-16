@@ -4,6 +4,7 @@ import 'package:victoryreelsapp/screens/profile/account_settings_screen.dart';
 import 'package:victoryreelsapp/screens/settings/recording_settings_screen.dart';
 import 'package:victoryreelsapp/screens/profile/get_help_screen.dart';
 import 'package:victoryreelsapp/screens/gym/gym_feed_screen.dart';
+import 'package:victoryreelsapp/screens/coach/coach_home_screen.dart';
 import 'package:victoryreelsapp/services/api_service.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -21,10 +22,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isLoading = true;
   String? _errorMessage;
 
+  /// Only gym coaches and admins see the way into the coach section.
+  bool _hasCoachAccess = false;
+
   @override
   void initState() {
     super.initState();
     _loadUserProfile();
+    _loadCoachAccess();
+  }
+
+  Future<void> _loadCoachAccess() async {
+    try {
+      final me = await ApiService.fetchCoachMe();
+      if (mounted) {
+        setState(() => _hasCoachAccess = me['has_coach_access'] == true);
+      }
+    } catch (_) {
+      // No coach section if we can't tell; the server guards it anyway.
+    }
   }
 
   Future<void> _loadUserProfile() async {
@@ -68,8 +84,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_errorMessage!,
-                  style: const TextStyle(color: Colors.red)),
+              Text(_errorMessage!, style: const TextStyle(color: Colors.red)),
               const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: _loadUserProfile,
@@ -179,11 +194,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
               context,
               icon: Icons.group_outlined,
               label: 'My Gym',
+              // Starting a gym makes you its admin, which opens the coach
+              // section: check again on the way back.
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const GymFeedScreen()),
-              ),
+              ).then((_) => _loadCoachAccess()),
             ),
+            if (_hasCoachAccess)
+              _buildSettingsOption(
+                context,
+                icon: Icons.sports,
+                label: 'Coach section',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CoachHomeScreen()),
+                ),
+              ),
             _buildSettingsOption(
               context,
               icon: Icons.lock_outline,

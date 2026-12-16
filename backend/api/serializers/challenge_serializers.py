@@ -1,4 +1,6 @@
+from django.contrib.auth import get_user_model
 from rest_framework import serializers
+from api.models.gym import Gym
 from api.models.challenge import (
     Challenge,
     ChallengeDemo,
@@ -11,29 +13,15 @@ from api.models.challenge import (
 )
 
 
-def _is_coach(serializer, obj):
-    request = serializer.context.get('request')
-    return bool(request and request.user.is_authenticated
-                and obj.created_by_id == request.user.id)
-
-
 class ChallengeSerializer(serializers.ModelSerializer):
+    """A challenge as athletes see it in lists. Coaches create and manage
+    challenges through CoachChallengeSerializer (the coach section)."""
     created_by = serializers.StringRelatedField(read_only=True)
-    # The creator coaches the challenge; taking part is their choice.
-    join_as_participant = serializers.BooleanField(write_only=True, default=True)
-    is_coach = serializers.SerializerMethodField()
     effective_depth_angle = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Challenge
-        fields = '__all__'
-
-    def get_is_coach(self, obj):
-        return _is_coach(self, obj)
-
-    def create(self, validated_data):
-        validated_data.pop('join_as_participant', None)
-        return super().create(validated_data)
+        exclude = ['coaches']
 
     def validate_challenge_type(self, value):
         from api.models.challenge import Challenge as ChallengeModel
@@ -44,29 +32,22 @@ class ChallengeSerializer(serializers.ModelSerializer):
             )
         return value
 
-    def validate_gym(self, value):
-        """Only gym members can create a challenge at that gym."""
-        if value is None:
-            return value
-        from api.models.gym import GymMembership
-        request = self.context.get('request')
-        if request and not GymMembership.objects.filter(
-            gym=value, user=request.user
-        ).exists():
-            raise serializers.ValidationError(
-                'You must be a member of this gym to create a challenge there.'
-            )
-        return value
+
+    def _value(self, data, field):
+        """The incoming value, or the current one on a partial update."""
+        if field in data:
+            return data[field]
+        return getattr(self.instance, field, None) if self.instance else None
 
     def validate(self, data):
-        if data.get('open_to_gym') and not data.get('gym'):
+        if self._value(data, 'open_to_gym') and not self._value(data, 'gym'):
             raise serializers.ValidationError(
                 {'open_to_gym': 'Only a gym challenge can be opened to the gym.'}
             )
 
         depth = data.get('depth_angle')
         if depth is not None:
-            movement = data.get('challenge_type')
+            movement = self._value(data, 'challenge_type')
             limits = Challenge.DEPTH_ANGLE_RANGES.get(movement)
             if limits is None:
                 raise serializers.ValidationError(
@@ -79,8 +60,8 @@ class ChallengeSerializer(serializers.ModelSerializer):
                                     f'between {low} and {high} degrees.'}
                 )
 
-        start_date = data.get('start_date')
-        end_date = data.get('end_date')
+        start_date = self._value(data, 'start_date')
+        end_date = self._value(data, 'end_date')
         if start_date and end_date and end_date < start_date:
             raise serializers.ValidationError({'end_date': 'end_date must be on or after start_date.'})
 
@@ -105,6 +86,93 @@ class ChallengeSerializer(serializers.ModelSerializer):
         return data
 
 
+class CoachSummarySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    username = serializers.CharField()
+
+
+class CoachChallengeSerializer(ChallengeSerializer):
+    """A challenge as its coaches see and manage it in the coach section.
+    Created only by a gym's coaches and admins (api/coaching.py)."""
+    gym = serializers.PrimaryKeyRelatedField(queryset=Gym.objects.all())
+    coaches = CoachSummarySerializer(many=True, read_only=True)
+    # Who runs it: the gym's coaches/admins. Defaults to the creator.
+    coach_ids = serializers.PrimaryKeyRelatedField(
+        many=True, write_only=True, required=False,
+        queryset=get_user_model().objects.all(),
+    )
+    # Whether the creator also takes part as an athlete.
+    join_as_participant = serializers.BooleanField(write_only=True, default=False)
+    participants_count = serializers.SerializerMethodField()
+    flagged_count = serializers.SerializerMethodField()
+    gym_name = serializers.CharField(source='gym.name', read_only=True)
+    demos = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Challenge
+        fields = '__all__'
+
+    def get_demos(self, obj):
+        # Sorted in Python so a prefetched list isn't queried again.
+        demos = sorted(obj.demos.all(), key=lambda d: d.movement)
+        return ChallengeDemoSerializer(demos, many=True, context=self.context).data
+
+    def get_participants_count(self, obj):
+        # Annotated in list views; counted here for a single challenge.
+        total = getattr(obj, 'participant_total', None)
+        return total if total is not None else obj.challengeparticipant_set.count()
+
+    def get_flagged_count(self, obj):
+        # List views compute every row's count in bulk (coach_views.flagged_counts).
+        counts = self.context.get('flagged_counts')
+        if counts is None:
+            from api.views.coach_views import flagged_counts
+            counts = flagged_counts([obj])
+        return counts.get(obj.id, 0)
+
+    def validate_gym(self, value):
+        from api.coaching import can_create_challenge
+        request = self.context.get('request')
+        if self.instance is None and not can_create_challenge(request.user, value):
+            raise serializers.ValidationError(
+                'Only coaches and admins at this gym can create its challenges.'
+            )
+        if self.instance is not None and value != self.instance.gym:
+            raise serializers.ValidationError("A challenge can't move to another gym.")
+        return value
+
+    def validate(self, data):
+        data = super().validate(data)
+        coaches = data.get('coach_ids')
+        if coaches is not None:
+            from api.coaching import is_gym_staff
+            gym = self._value(data, 'gym')
+            not_staff = [u.username for u in coaches if not is_gym_staff(u, gym.id)]
+            if not_staff:
+                raise serializers.ValidationError(
+                    {'coach_ids': f'Not a coach at this gym: {", ".join(not_staff)}.'}
+                )
+            if self.instance is not None and not coaches:
+                raise serializers.ValidationError(
+                    {'coach_ids': 'A challenge needs at least one coach.'})
+        return data
+
+    def create(self, validated_data):
+        validated_data.pop('join_as_participant', None)
+        coaches = validated_data.pop('coach_ids', None)
+        challenge = super().create(validated_data)
+        challenge.coaches.set(coaches or [challenge.created_by])
+        return challenge
+
+    def update(self, instance, validated_data):
+        validated_data.pop('join_as_participant', None)
+        coaches = validated_data.pop('coach_ids', None)
+        challenge = super().update(instance, validated_data)
+        if coaches is not None:
+            challenge.coaches.set(coaches)
+        return challenge
+
+
 class ChallengeDemoSerializer(serializers.ModelSerializer):
     """A coach's demo of one movement: a video file or a link."""
     video = serializers.FileField(source='video_file', read_only=True)
@@ -119,7 +187,6 @@ class ChallengeDetailSerializer(serializers.ModelSerializer):
     participants_count = serializers.IntegerField(source='challengeparticipant_set.count', read_only=True)
     is_active = serializers.SerializerMethodField()
     is_participant = serializers.SerializerMethodField()
-    is_coach = serializers.SerializerMethodField()
     effective_depth_angle = serializers.IntegerField(read_only=True)
     demos = ChallengeDemoSerializer(many=True, read_only=True)
     victory_reels = serializers.SerializerMethodField()
@@ -132,11 +199,8 @@ class ChallengeDetailSerializer(serializers.ModelSerializer):
             'start_time', 'end_time', 'duration', 'attempt_seconds', 'difficulty', 'image',
             'max_participants', 'gym', 'open_to_gym', 'depth_angle', 'effective_depth_angle',
             'created_by', 'created_at', 'is_active', 'participants_count', 'is_participant',
-            'is_coach', 'demos', 'victory_reels'
+            'demos', 'victory_reels'
         ]
-
-    def get_is_coach(self, obj):
-        return _is_coach(self, obj)
 
     def get_is_active(self, obj):
         return obj.is_active()
@@ -201,7 +265,7 @@ class VictoryReelSerializer(serializers.ModelSerializer):
         # Post-to-unlock, per day (api/views/visibility.py). Locked unless it's
         # your own reel, a reel shared with the gym, or you've posted today.
         from api.views.visibility import reel_locked_for
-        cache = self.context.setdefault('_posted_today', {})
+        cache = self.context.setdefault('_unlocked_challenges', {})
         return reel_locked_for(self.context['request'].user, obj, cache)
 
     def to_representation(self, instance):

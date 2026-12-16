@@ -4,8 +4,12 @@ Create demo accounts and content for local development and live demos.
     python manage.py seed_demo
     python manage.py seed_demo --password 'something-else'
 
-Creates (or refreshes) a demo gym with three members and three active challenges,
-so you can log in on the phone and go straight to recording. Safe to run again:
+Creates (or refreshes) a demo gym and three active challenges, so you can log in
+on the phone and go straight to recording:
+
+  demo  the gym's owner (admin): takes part, and runs every challenge
+  coach a coach who runs every challenge but doesn't take part
+  alex, sam  athletes Safe to run again:
 existing objects are reused and the demo users' passwords are reset to the one given.
 
 Refuses to run unless DEBUG is on, so it can never touch a production database.
@@ -24,11 +28,12 @@ from api.models.gym import Gym, GymMembership
 DEFAULT_PASSWORD = 'VictoryDemo!2026'
 GYM_NAME = 'Victory Demo Gym'
 
-# username, first name, last name
+# username, first name, last name, gym role, takes part?
 USERS = [
-    ('demo', 'Demo', 'Athlete'),
-    ('alex', 'Alex', 'Rivera'),
-    ('sam', 'Sam', 'Chen'),
+    ('demo', 'Demo', 'Athlete', GymMembership.ROLE_ADMIN, True),
+    ('coach', 'Casey', 'Coach', GymMembership.ROLE_COACH, False),
+    ('alex', 'Alex', 'Rivera', GymMembership.ROLE_MEMBER, True),
+    ('sam', 'Sam', 'Chen', GymMembership.ROLE_MEMBER, True),
 ]
 
 CHALLENGES = [
@@ -73,7 +78,7 @@ class Command(BaseCommand):
 
         User = get_user_model()
         users = []
-        for username, first, last in USERS:
+        for username, first, last, _role, _takes_part in USERS:
             user, _ = User.objects.get_or_create(
                 username=username,
                 defaults={'first_name': first, 'last_name': last,
@@ -85,8 +90,10 @@ class Command(BaseCommand):
         demo = users[0]
 
         gym, _ = Gym.objects.get_or_create(name=GYM_NAME, owner=demo)
-        for user in users:
-            GymMembership.objects.get_or_create(gym=gym, user=user)
+        for user, (*_, role, _takes_part) in zip(users, USERS):
+            GymMembership.objects.update_or_create(gym=gym, user=user, defaults={'role': role})
+        staff = [u for u, spec in zip(users, USERS) if spec[3] in GymMembership.STAFF_ROLES]
+        athletes = [u for u, spec in zip(users, USERS) if spec[4]]
 
         today = timezone.localdate()
         for spec in CHALLENGES:
@@ -108,11 +115,13 @@ class Command(BaseCommand):
                 challenge.start_date = today
                 challenge.end_date = today + timedelta(days=30)
                 challenge.save(update_fields=['start_date', 'end_date'])
-            for user in users:
+            challenge.coaches.add(*staff)
+            for user in athletes:
                 ChallengeParticipant.objects.get_or_create(user=user, challenge=challenge)
 
         self.stdout.write(self.style.SUCCESS('Demo data ready.'))
         self.stdout.write(f'  Gym:        {gym.name} (invite code {gym.invite_code})')
         self.stdout.write(f'  Challenges: {", ".join(c["title"] for c in CHALLENGES)}')
-        self.stdout.write(f'  Log in as:  {", ".join(u.username for u in users)}')
+        self.stdout.write(f'  Log in as:  {", ".join(u.username for u in users)}'
+                          ' (demo and coach have the coach section)')
         self.stdout.write(f'  Password:   {password}')

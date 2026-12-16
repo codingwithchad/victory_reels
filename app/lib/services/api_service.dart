@@ -87,29 +87,6 @@ class ApiService {
     }
   }
 
-  static Future<Map<String, dynamic>> createChallenge(
-      Map<String, dynamic> challengeData) async {
-    final url = Uri.parse('$baseUrl/api/challenges/create/');
-    final accessToken = await _getAccessToken();
-
-    final response = await http.post(
-      url,
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $accessToken',
-      },
-      body: json.encode(challengeData),
-    );
-
-    _checkUnauthorized(response);
-    if (response.statusCode == 201) {
-      return json.decode(response.body);
-    } else {
-      throw Exception(
-          'Failed to create challenge: Status ${response.statusCode}, Body: ${response.body}');
-    }
-  }
-
   /// Fetch challenge details by ID
   static Future<Map<String, dynamic>> getChallengeDetails(String id) async {
     final url = Uri.parse('$baseUrl/api/challenges/$id/');
@@ -208,49 +185,96 @@ class ApiService {
     return json.decode(response.body);
   }
 
-  // ── Coach review ────────────────────────────────────────────────────────
+  // ── Coach section (/api/coach/: gym coaches and admins only) ───────────
 
-  /// The coach's review queue: `{flagged_count, reviewed_count, total_count,
-  /// results}`. [show] is 'flagged' (attempts needing a look) or 'all'.
-  static Future<Map<String, dynamic>> fetchReviewQueue(String challengeId,
-      {String show = 'flagged'}) async {
-    final url =
-        Uri.parse('$baseUrl/api/challenges/$challengeId/review/?show=$show');
-    final response = await http.get(url,
-        headers: {'Authorization': 'Bearer ${await _getAccessToken()}'});
+  static Future<dynamic> _coachRequest(String method, String path,
+      {Object? body, int expect = 200}) async {
+    final url = Uri.parse('$baseUrl/api/coach/$path');
+    final headers = {
+      'Authorization': 'Bearer ${await _getAccessToken()}',
+      if (body != null) 'Content-Type': 'application/json',
+    };
+    final encoded = body == null ? null : json.encode(body);
+    final response = switch (method) {
+      'GET' => await http.get(url, headers: headers),
+      'POST' => await http.post(url, headers: headers, body: encoded),
+      'PATCH' => await http.patch(url, headers: headers, body: encoded),
+      'PUT' => await http.put(url, headers: headers, body: encoded),
+      'DELETE' => await http.delete(url, headers: headers),
+      _ => throw ArgumentError(method),
+    };
     _checkUnauthorized(response);
-    if (response.statusCode != 200) {
-      throw Exception('Failed to load the review queue: ${response.body}');
+    if (response.statusCode != expect) {
+      throw Exception('Coach request failed ($method $path): '
+          '${response.statusCode} ${response.body}');
     }
-    return json.decode(response.body) as Map<String, dynamic>;
+    return response.body.isEmpty ? null : json.decode(response.body);
   }
 
-  /// The coach rules on the count that stands for one attempt.
+  /// `{has_coach_access, can_create_gym, gyms: [{id, name, role}]}`. Open to
+  /// everyone signed in: decides whether to show the way into the coach
+  /// section.
+  static Future<Map<String, dynamic>> fetchCoachMe() async =>
+      await _coachRequest('GET', 'me/') as Map<String, dynamic>;
+
+  /// Challenges you run (admins: every challenge at their gyms).
+  /// One page: `{results, next, count}`.
+  static Future<Map<String, dynamic>> fetchCoachChallenges(
+          {int page = 1}) async =>
+      await _coachRequest('GET', 'challenges/?page=$page')
+          as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> fetchCoachChallenge(String id) async =>
+      await _coachRequest('GET', 'challenges/$id/') as Map<String, dynamic>;
+
+  /// Create a challenge (coaches and admins only). Pass `gym`, and
+  /// optionally `coach_ids` and `join_as_participant`.
+  static Future<Map<String, dynamic>> createChallenge(
+          Map<String, dynamic> challengeData) async =>
+      await _coachRequest('POST', 'challenges/',
+          body: challengeData, expect: 201) as Map<String, dynamic>;
+
+  /// Change a challenge's coaches (`coach_ids`), depth standard, etc.
+  static Future<Map<String, dynamic>> updateCoachChallenge(
+          String id, Map<String, dynamic> changes) async =>
+      await _coachRequest('PATCH', 'challenges/$id/', body: changes)
+          as Map<String, dynamic>;
+
+  /// One page of the shared review list across the challenges you run:
+  /// `{flagged_count, count, next, results}`. [show] is 'flagged' or 'all'.
+  static Future<Map<String, dynamic>> fetchReviewQueue(
+      {String? challengeId, String show = 'flagged', int page = 1}) async {
+    final query = [
+      'show=$show',
+      'page=$page',
+      if (challengeId != null) 'challenge=$challengeId',
+    ].join('&');
+    return await _coachRequest('GET', 'reviews/?$query')
+        as Map<String, dynamic>;
+  }
+
+  /// Rule on the count that stands for one attempt.
   static Future<Map<String, dynamic>> reviewReel(String reelId,
-      {required int verifiedReps, String note = ''}) async {
-    final url = Uri.parse('$baseUrl/api/challenges/reels/$reelId/review/');
-    final response = await http.post(
-      url,
-      headers: {
-        'Authorization': 'Bearer ${await _getAccessToken()}',
-        'Content-Type': 'application/json',
-      },
-      body: json.encode({'verified_reps': verifiedReps, 'review_note': note}),
-    );
-    _checkUnauthorized(response);
-    if (response.statusCode != 200) {
-      throw Exception('Failed to save the review: ${response.body}');
-    }
-    return json.decode(response.body) as Map<String, dynamic>;
-  }
+          {required int verifiedReps, String note = ''}) async =>
+      await _coachRequest('POST', 'reviews/$reelId/',
+              body: {'verified_reps': verifiedReps, 'review_note': note})
+          as Map<String, dynamic>;
 
-  // ── Coach demo videos (one per challenge per movement) ──────────────────
+  /// The gym's members with their roles (member / coach / admin).
+  static Future<List<dynamic>> fetchGymStaff(String gymId) async =>
+      _asResults(await _coachRequest('GET', 'gyms/$gymId/staff/'));
+
+  /// Admins only: give or take away the coach/admin role.
+  static Future<void> setGymMemberRole(
+          String gymId, int userId, String role) async =>
+      _coachRequest('PATCH', 'gyms/$gymId/staff/$userId/',
+          body: {'role': role});
 
   /// Upload (or replace) the demo with a video recorded or picked on the phone.
   static Future<Map<String, dynamic>> setDemoVideo(
       String challengeId, String movement, String videoPath) async {
-    final url =
-        Uri.parse('$baseUrl/api/challenges/$challengeId/demos/$movement/');
+    final url = Uri.parse(
+        '$baseUrl/api/coach/challenges/$challengeId/demos/$movement/');
     final request = http.MultipartRequest('PUT', url)
       ..headers['Authorization'] = 'Bearer ${await _getAccessToken()}'
       ..files.add(await http.MultipartFile.fromPath('video_file', videoPath));
@@ -264,34 +288,13 @@ class ApiService {
 
   /// Set (or replace) the demo with a link, e.g. a YouTube video.
   static Future<Map<String, dynamic>> setDemoLink(
-      String challengeId, String movement, String link) async {
-    final url =
-        Uri.parse('$baseUrl/api/challenges/$challengeId/demos/$movement/');
-    final response = await http.put(
-      url,
-      headers: {
-        'Authorization': 'Bearer ${await _getAccessToken()}',
-        'Content-Type': 'application/json',
-      },
-      body: json.encode({'video_url': link}),
-    );
-    _checkUnauthorized(response);
-    if (response.statusCode != 200) {
-      throw Exception('Failed to save the demo link: ${response.body}');
-    }
-    return json.decode(response.body) as Map<String, dynamic>;
-  }
+          String challengeId, String movement, String link) async =>
+      await _coachRequest('PUT', 'challenges/$challengeId/demos/$movement/',
+          body: {'video_url': link}) as Map<String, dynamic>;
 
-  static Future<void> deleteDemo(String challengeId, String movement) async {
-    final url =
-        Uri.parse('$baseUrl/api/challenges/$challengeId/demos/$movement/');
-    final response = await http.delete(url,
-        headers: {'Authorization': 'Bearer ${await _getAccessToken()}'});
-    _checkUnauthorized(response);
-    if (response.statusCode != 204) {
-      throw Exception('Failed to remove the demo: ${response.body}');
-    }
-  }
+  static Future<void> deleteDemo(String challengeId, String movement) async =>
+      _coachRequest('DELETE', 'challenges/$challengeId/demos/$movement/',
+          expect: 204);
 
   /// Returns `{results, hasMore, count}`.
   static Future<Map<String, dynamic>> fetchUserChallenges(

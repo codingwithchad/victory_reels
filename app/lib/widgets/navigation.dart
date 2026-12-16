@@ -32,17 +32,6 @@ class MainNavigation extends StatelessWidget {
           label: 'Explore',
         ),
         BottomNavigationBarItem(
-          icon: Container(
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.blue,
-            ),
-            padding: const EdgeInsets.all(8),
-            child: const Icon(Icons.add_circle, size: 30, color: Colors.white),
-          ),
-          label: 'Create',
-        ),
-        BottomNavigationBarItem(
           icon: Stack(
             clipBehavior: Clip.none,
             children: [

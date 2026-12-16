@@ -92,9 +92,10 @@ class InviteToChallengeView(APIView):
     def post(self, request, pk):
         challenge = get_object_or_404(Challenge, pk=pk)
 
-        if challenge.created_by != request.user:
+        from api.coaching import can_manage_challenge
+        if not can_manage_challenge(request.user, challenge):
             return Response(
-                {'detail': 'Only the challenge creator can send invites.'},
+                {'detail': "Only the challenge's coaches can send invites."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 

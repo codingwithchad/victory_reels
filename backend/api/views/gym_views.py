@@ -28,13 +28,20 @@ def _require_membership(user, gym_id):
 
 
 class GymCreateView(generics.CreateAPIView):
-    """POST /api/gyms/create/ — create a gym; creator becomes owner + member."""
+    """POST /api/gyms/create/ — create a gym; the creator becomes its owner
+    and admin, which opens the coach section for them."""
     serializer_class = GymSerializer
     permission_classes = [IsAuthenticated]
 
     def perform_create(self, serializer):
+        from api.coaching import can_create_gym
+        if not can_create_gym(self.request.user):
+            raise PermissionDenied('Starting a gym is not available on your account.')
         gym = serializer.save(owner=self.request.user)
-        GymMembership.objects.get_or_create(gym=gym, user=self.request.user)
+        GymMembership.objects.update_or_create(
+            gym=gym, user=self.request.user,
+            defaults={'role': GymMembership.ROLE_ADMIN},
+        )
 
 
 class JoinGymView(APIView):

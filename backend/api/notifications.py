@@ -153,10 +153,11 @@ def notify_reel_posted(instance):
 
     from api.views.visibility import user_can_view_challenge_content
 
-    # The coach hears about attempts whose counts disagree: those are the
-    # ones waiting in their review queue (api/views/review_views.py).
-    coach = instance.challenge.created_by
-    if instance.counts_disagree and coach.pk != instance.user_id:
+    # The challenge's coaches hear about attempts whose counts disagree:
+    # those land on their shared review list (api/views/coach_views.py).
+    coaches = instance.challenge.coaches.exclude(pk=instance.user_id) \
+        if instance.counts_disagree else []
+    for coach in coaches:
         send_push(
             user=coach,
             title='Attempt to review',

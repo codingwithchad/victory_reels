@@ -5,29 +5,44 @@ import 'package:video_player/video_player.dart';
 import 'package:victoryreelsapp/models/victory_reel.dart';
 import 'package:victoryreelsapp/services/api_service.dart';
 
-/// One attempt in the coach's review queue.
+/// One attempt on the shared review list.
 class ReviewItem {
   final VictoryReel reel;
+  final String challengeTitle;
 
-  /// Why it's in the queue: 'mismatch' (counts differ), 'top' (a leader's
+  /// Pushups / Squats / Plank: plank counts are seconds.
+  final String challengeType;
+
+  /// Why it's on the list: 'mismatch' (counts differ), 'top' (a leader's
   /// best attempt).
   final List<String> reasons;
   final bool needsReview;
+
+  /// The coach who ruled on it, if any.
+  final String? reviewedBy;
   final DateTime? createdAt;
 
   const ReviewItem({
     required this.reel,
     required this.reasons,
     required this.needsReview,
+    this.challengeTitle = '',
+    this.challengeType = '',
+    this.reviewedBy,
     this.createdAt,
   });
 
   factory ReviewItem.fromJson(Map<String, dynamic> json) => ReviewItem(
         reel: VictoryReel.fromJson(json),
+        challengeTitle: json['challenge_title']?.toString() ?? '',
+        challengeType: json['challenge_type']?.toString() ?? '',
         reasons: List<String>.from(json['review_reasons'] ?? const []),
         needsReview: json['needs_review'] == true,
+        reviewedBy: json['reviewed_by']?.toString(),
         createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       );
+
+  String get unit => challengeType == 'Plank' ? 'seconds' : 'reps';
 
   static String reasonLabel(String reason) => switch (reason) {
         'mismatch' => 'Counts differ',
@@ -36,33 +51,28 @@ class ReviewItem {
       };
 }
 
-/// The coach's review queue: attempts whose counts disagree, plus the
-/// leaders' best attempts. The coach watches each and rules on the count.
-class CoachReviewScreen extends StatefulWidget {
-  final String challengeId;
-  final String challengeTitle;
-
-  /// "reps" or "seconds" (plank), for labels.
-  final String unit;
-
-  const CoachReviewScreen({
-    super.key,
-    required this.challengeId,
-    required this.challengeTitle,
-    this.unit = 'reps',
-  });
+/// The shared review list: attempts from every challenge you run (or one,
+/// with [challengeId]) whose counts disagree, plus the leaders' best. All of
+/// a challenge's coaches see the same list; whoever gets to an attempt first
+/// reviews it, and it drops off for everyone. Oldest first.
+class CoachReviewList extends StatefulWidget {
+  final String? challengeId;
+  const CoachReviewList({super.key, this.challengeId});
 
   @override
-  State<CoachReviewScreen> createState() => _CoachReviewScreenState();
+  State<CoachReviewList> createState() => _CoachReviewListState();
 }
 
-class _CoachReviewScreenState extends State<CoachReviewScreen> {
+class _CoachReviewListState extends State<CoachReviewList> {
   bool _showAll = false;
   bool _loading = true;
   String? _error;
   List<ReviewItem> _items = [];
   int _flagged = 0;
-  int _total = 0;
+  // The list is paginated on the server; more loads as you scroll.
+  int _page = 1;
+  bool _hasMore = false;
+  bool _loadingMore = false;
 
   @override
   void initState() {
@@ -70,21 +80,25 @@ class _CoachReviewScreenState extends State<CoachReviewScreen> {
     _load();
   }
 
+  static List<ReviewItem> _parse(Map<String, dynamic> data) =>
+      (data['results'] as List)
+          .map((r) => ReviewItem.fromJson(r as Map<String, dynamic>))
+          .toList();
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final data = await ApiService.fetchReviewQueue(widget.challengeId,
-          show: _showAll ? 'all' : 'flagged');
+      final data = await ApiService.fetchReviewQueue(
+          challengeId: widget.challengeId, show: _showAll ? 'all' : 'flagged');
       if (!mounted) return;
       setState(() {
-        _items = (data['results'] as List)
-            .map((r) => ReviewItem.fromJson(r as Map<String, dynamic>))
-            .toList();
+        _items = _parse(data);
         _flagged = data['flagged_count'] ?? 0;
-        _total = data['total_count'] ?? 0;
+        _page = 1;
+        _hasMore = data['next'] != null;
         _loading = false;
       });
     } catch (e) {
@@ -97,83 +111,114 @@ class _CoachReviewScreenState extends State<CoachReviewScreen> {
     }
   }
 
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final data = await ApiService.fetchReviewQueue(
+          challengeId: widget.challengeId,
+          show: _showAll ? 'all' : 'flagged',
+          page: _page + 1);
+      if (!mounted) return;
+      setState(() {
+        _items = [..._items, ..._parse(data)];
+        _page++;
+        _hasMore = data['next'] != null;
+      });
+    } catch (_) {
+      // Leave the button so they can try again.
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
   Future<void> _open(ReviewItem item) async {
     final changed = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => ReviewAttemptScreen(item: item, unit: widget.unit),
-      ),
+      MaterialPageRoute(builder: (_) => ReviewAttemptScreen(item: item)),
     );
     if (changed == true) _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Review attempts')),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: SegmentedButton<bool>(
-              segments: [
-                ButtonSegment(
-                    value: false, label: Text('Needs review ($_flagged)')),
-                ButtonSegment(value: true, label: Text('All ($_total)')),
-              ],
-              selected: {_showAll},
-              onSelectionChanged: (v) {
-                setState(() => _showAll = v.first);
-                _load();
-              },
-            ),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: SegmentedButton<bool>(
+            segments: [
+              ButtonSegment(value: false, label: Text('To review ($_flagged)')),
+              const ButtonSegment(value: true, label: Text('All attempts')),
+            ],
+            selected: {_showAll},
+            onSelectionChanged: (v) {
+              setState(() => _showAll = v.first);
+              _load();
+            },
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Text(
-              "Attempts land here when the athlete's count and the auto "
-              'count differ, or when they lead the challenge.',
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-            ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Text(
+            "One list for all of a challenge's coaches. Attempts land here "
+            "when the athlete's count and the auto count differ, or when "
+            'they lead the challenge.',
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
           ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _load,
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _error != null
-                      ? ListView(children: [
-                          Padding(
-                            padding: const EdgeInsets.all(32),
-                            child: Text(_error!, textAlign: TextAlign.center),
-                          )
-                        ])
-                      : _items.isEmpty
-                          ? ListView(children: [
-                              Padding(
-                                padding: const EdgeInsets.all(32),
-                                child: Text(
-                                  _showAll
-                                      ? 'No attempts posted yet.'
-                                      : 'All caught up. Nothing needs a look.',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 16),
-                                ),
-                              )
-                            ])
-                          : ListView.separated(
-                              itemCount: _items.length,
-                              separatorBuilder: (_, __) =>
-                                  const Divider(height: 1),
-                              itemBuilder: (_, i) => _ReviewTile(
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null || _items.isEmpty
+                    ? ListView(children: [
+                        Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Text(
+                            _error ??
+                                (_showAll
+                                    ? 'No attempts posted yet.'
+                                    : 'All caught up. Nothing needs a look.'),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 16),
+                          ),
+                        )
+                      ])
+                    : ListView.separated(
+                        itemCount: _items.length + (_hasMore ? 1 : 0),
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, i) => i == _items.length
+                            ? _LoadMore(
+                                loading: _loadingMore, onLoad: _loadMore)
+                            : _ReviewTile(
                                 item: _items[i],
-                                unit: widget.unit,
+                                showChallenge: widget.challengeId == null,
                                 onTap: () => _open(_items[i]),
                               ),
-                            ),
-            ),
+                      ),
           ),
-        ],
+        ),
+      ],
+    );
+  }
+}
+
+/// The last row of a paginated list: loads the next page.
+class _LoadMore extends StatelessWidget {
+  final bool loading;
+  final VoidCallback onLoad;
+  const _LoadMore({required this.loading, required this.onLoad});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Center(
+        child: loading
+            ? const CircularProgressIndicator()
+            : TextButton(onPressed: onLoad, child: const Text('Load more')),
       ),
     );
   }
@@ -181,10 +226,10 @@ class _CoachReviewScreenState extends State<CoachReviewScreen> {
 
 class _ReviewTile extends StatelessWidget {
   final ReviewItem item;
-  final String unit;
+  final bool showChallenge;
   final VoidCallback onTap;
   const _ReviewTile(
-      {required this.item, required this.unit, required this.onTap});
+      {required this.item, required this.showChallenge, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -203,9 +248,12 @@ class _ReviewTile extends StatelessWidget {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (showChallenge && item.challengeTitle.isNotEmpty)
+            Text(item.challengeTitle,
+                style: const TextStyle(fontWeight: FontWeight.w600)),
           Text(
             'Entered ${reel.claimedReps ?? '—'} · Auto ${reel.detectedReps ?? '—'}'
-            '${reel.isReviewed ? ' · Coach ${reel.verifiedReps}' : ''}',
+            '${reel.isReviewed ? ' · Ruled ${reel.verifiedReps}${item.reviewedBy != null ? ' by @${item.reviewedBy}' : ''}' : ''}',
           ),
           if (when.isNotEmpty)
             Text(when, style: TextStyle(color: Colors.grey.shade600)),
@@ -313,7 +361,18 @@ class _ReviewAttemptScreenState extends State<ReviewAttemptScreen> {
   Widget build(BuildContext context) {
     final c = _controller;
     return Scaffold(
-      appBar: AppBar(title: Text('@${_reel.user}')),
+      appBar: AppBar(
+        title: Text('@${_reel.user}'),
+        bottom: widget.item.challengeTitle.isEmpty
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(20),
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(widget.item.challengeTitle),
+                ),
+              ),
+      ),
       body: ListView(
         children: [
           AspectRatio(
@@ -358,7 +417,7 @@ class _ReviewAttemptScreenState extends State<ReviewAttemptScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('How many ${widget.unit} count?',
+                Text('How many ${widget.item.unit} count?',
                     style: const TextStyle(
                         fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
@@ -416,7 +475,7 @@ class _ReviewAttemptScreenState extends State<ReviewAttemptScreen> {
                   icon: const Icon(Icons.verified),
                   label: Text(_reel.isReviewed
                       ? 'Update ruling: $_count'
-                      : 'Confirm $_count ${widget.unit}'),
+                      : 'Confirm $_count ${widget.item.unit}'),
                 ),
               ],
             ),

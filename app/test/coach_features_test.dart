@@ -3,7 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:victoryreelsapp/constants.dart';
 import 'package:victoryreelsapp/models/victory_reel.dart';
-import 'package:victoryreelsapp/screens/challenges/coach_review_screen.dart';
+import 'package:victoryreelsapp/models/coach.dart';
+import 'package:victoryreelsapp/screens/coach/coach_review_screen.dart';
 import 'package:victoryreelsapp/screens/settings/recording_settings_screen.dart';
 import 'package:victoryreelsapp/services/depth_standard.dart';
 import 'package:victoryreelsapp/services/exercise_tracker.dart';
@@ -111,6 +112,40 @@ void main() {
     });
   });
 
+  test('CoachAccess: only coaches and admins get the coach section', () {
+    final member = CoachAccess.fromJson({
+      'user_id': 7,
+      'has_coach_access': false,
+      'can_create_gym': true,
+      'gyms': [
+        {'id': 'g1', 'name': 'Box', 'role': 'member'},
+      ],
+    });
+    expect(member.hasCoachAccess, isFalse);
+    expect(member.staffGyms, isEmpty);
+
+    final coach = CoachAccess.fromJson({
+      'user_id': 8,
+      'has_coach_access': true,
+      'gyms': [
+        {'id': 'g1', 'name': 'Box', 'role': 'coach'},
+        {'id': 'g2', 'name': 'Other', 'role': 'member'},
+        {'id': 'g3', 'name': 'Mine', 'role': 'admin'},
+      ],
+    });
+    expect(coach.userId, 8);
+    expect(coach.staffGyms.map((g) => g.id), ['g1', 'g3']);
+    expect(coach.staffGyms.last.isAdmin, isTrue);
+  });
+
+  test('StaffMember roles', () {
+    final m = StaffMember.fromJson(
+        {'id': 3, 'username': 'casey', 'role': 'coach', 'is_owner': false});
+    expect(m.isStaff, isTrue);
+    expect(StaffMember.roleLabel('admin'), 'Admin');
+    expect(StaffMember.roleLabel('member'), 'Member');
+  });
+
   test('ReviewItem parses reasons', () {
     final item = ReviewItem.fromJson({
       'id': 'r1',
@@ -119,11 +154,17 @@ void main() {
       'is_locked': false,
       'review_reasons': ['mismatch', 'top'],
       'needs_review': true,
+      'challenge_title': 'Plank week',
+      'challenge_type': 'Plank',
+      'reviewed_by': null,
       'created_at': '2026-12-15T10:00:00Z',
     });
     expect(item.reasons.map(ReviewItem.reasonLabel),
         ['Counts differ', 'Top score']);
     expect(item.needsReview, isTrue);
+    expect(item.challengeTitle, 'Plank week');
+    expect(item.unit, 'seconds');
+    expect(item.reviewedBy, isNull);
     expect(item.createdAt, DateTime.utc(2026, 12, 15, 10));
   });
 

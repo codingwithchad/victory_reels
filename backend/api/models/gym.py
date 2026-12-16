@@ -38,12 +38,28 @@ class Gym(models.Model):
 
 
 class GymMembership(models.Model):
+    # What the member can do at this gym. Members join challenges and record.
+    # Coaches also create challenges, run the ones they're assigned to, and
+    # review attempts: they get the coach section. Admins (the gym's owner and
+    # whoever they promote) also manage the gym's staff and all its
+    # challenges. Rules live in api/coaching.py.
+    ROLE_MEMBER = 'member'
+    ROLE_COACH = 'coach'
+    ROLE_ADMIN = 'admin'
+    ROLE_CHOICES = [
+        (ROLE_MEMBER, 'Member'),
+        (ROLE_COACH, 'Coach'),
+        (ROLE_ADMIN, 'Admin'),
+    ]
+    STAFF_ROLES = (ROLE_COACH, ROLE_ADMIN)
+
     gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='memberships')
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='gym_memberships',
     )
+    role = models.CharField(max_length=10, choices=ROLE_CHOICES, default=ROLE_MEMBER)
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:victoryreelsapp/screens/onboarding/welcome_screen.dart';
 import 'package:victoryreelsapp/screens/challenges/browse_challenges_screen.dart';
-import 'package:victoryreelsapp/screens/create_challenge/create_challenge_screen.dart';
 import 'package:victoryreelsapp/screens/challenges/my_challenges_screen.dart';
 import 'package:victoryreelsapp/screens/profile/profile_screen.dart';
 import 'package:victoryreelsapp/widgets/navigation.dart';
@@ -20,10 +19,11 @@ class _MainScreenState extends State<MainScreen> {
   int _pendingInviteCount = 0;
   int _unreadNotificationCount = 0;
 
+  // The athlete app. Creating and running challenges lives in the coach
+  // section (screens/coach/), reached from Profile by coaches only.
   final List<Widget> _screens = [
     const WelcomeScreen(),
     const BrowseChallengesScreen(),
-    const CreateChallengeScreen(),
     const MyChallengesScreen(),
     const ProfileScreen(),
   ];
@@ -54,7 +54,7 @@ class _MainScreenState extends State<MainScreen> {
 
   void _onItemTapped(int index) {
     setState(() => _selectedIndex = index);
-    if (index == 3) _loadInviteCount();
+    if (index == 2) _loadInviteCount();
   }
 
   void _onNotificationsTapped() async {

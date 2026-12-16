@@ -18,7 +18,12 @@ class SeedDemoTest(TestCase):
     def test_creates_gym_members_and_active_challenges(self):
         self.seed()
         gym = Gym.objects.get(name='Victory Demo Gym')
-        self.assertEqual(GymMembership.objects.filter(gym=gym).count(), 3)
+        self.assertEqual(GymMembership.objects.filter(gym=gym).count(), 4)
+        roles = dict(GymMembership.objects.filter(gym=gym).values_list('user__username', 'role'))
+        self.assertEqual(roles, {'demo': 'admin', 'coach': 'coach', 'alex': 'member', 'sam': 'member'})
+        for challenge in Challenge.objects.filter(gym=gym):
+            self.assertEqual(sorted(challenge.coaches.values_list('username', flat=True)),
+                             ['coach', 'demo'])
         challenges = Challenge.objects.filter(gym=gym)
         self.assertEqual(
             sorted(challenges.values_list('challenge_type', flat=True)),
