@@ -402,16 +402,6 @@ class _VictoryReelCardState extends State<VictoryReelCard> {
     );
   }
 
-  Widget _commentSection(BuildContext context) {
-    return Row(
-      children: [
-        const Icon(Icons.comment, color: Colors.white),
-        const SizedBox(width: 8),
-        Text("Comments coming soon", style: TextStyle(color: Colors.white70)),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (!_hasVideo) {
@@ -534,8 +524,6 @@ class _VictoryReelCardState extends State<VictoryReelCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _captionSection(context),
-                const SizedBox(height: 16),
-                _commentSection(context),
               ],
             ),
           ),

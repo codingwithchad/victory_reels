@@ -11,7 +11,7 @@ class NameScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Rep Battle'),
+        title: const Text('Victory Reels'),
       ),
       body: Padding(
         padding: const EdgeInsets.all(20.0),

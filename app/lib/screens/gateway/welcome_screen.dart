@@ -35,7 +35,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 imagePath: 'assets/onboarding1.jpg',
                 title: 'Fitness made fun & social',
                 description:
-                    'Rep Battle gamifies your workouts through friendly challenges with friends. Stay motivated, crush goals, and celebrate wins together.',
+                    'Victory Reels gamifies your workouts through friendly challenges with friends. Stay motivated, crush goals, and celebrate wins together.',
               ),
               WelcomePage(
                 imagePath: 'assets/onboarding2.jpg',

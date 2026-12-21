@@ -147,7 +147,9 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+# The app's day: "posted today", streaks and challenge start/end dates all
+# turn over at midnight in this zone. Timestamps are still stored in UTC.
+TIME_ZONE = os.environ.get('DJANGO_TIME_ZONE', 'UTC')
 
 USE_I18N = True
 
@@ -184,13 +186,29 @@ REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
     'EXCEPTION_HANDLER': 'api.exception_handler.custom_exception_handler',
+    # How many proxies sit between the internet and Django (nginx, a tunnel).
+    # Throttles then count the real client address and ignore any
+    # X-Forwarded-For value the client made up. Unset for local development.
+    'NUM_PROXIES': int(os.environ['NUM_PROXIES']) if os.environ.get('NUM_PROXIES') else None,
 }
+
+# Throttle counters live in the cache. With several gunicorn workers they must
+# share one (Redis), or each worker allows the full rate on its own.
+if os.environ.get('CACHE_URL'):
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': os.environ['CACHE_URL'],
+        }
+    }
 
 # Simple JWT Settings
 
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(hours=24),  # Set to desired duration
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),   # Optional: Adjust refresh token validity
+    # The app renews the access token with the refresh token (ApiService), so
+    # someone stays signed in until they go this many days without opening it.
+    'ACCESS_TOKEN_LIFETIME': timedelta(hours=24),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=int(os.environ.get('REFRESH_TOKEN_DAYS', '60'))),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
     'ALGORITHM': 'HS256',

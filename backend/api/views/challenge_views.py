@@ -59,7 +59,7 @@ class PublicChallengesView(generics.ListAPIView):
     ordering = ['start_date']
 
     def get_queryset(self):
-        today = timezone.now().date()
+        today = timezone.localdate()
         status = self.request.query_params.get("status", "")
         # Gym challenges are only listed for that gym's members.
         visible = Challenge.objects.filter(

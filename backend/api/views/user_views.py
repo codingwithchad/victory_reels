@@ -65,7 +65,7 @@ class UserStatisticsView(APIView):
             .values_list('logged_at', flat=True)
         )
         streak = 0
-        current = timezone.now().date()
+        current = timezone.localdate()
         while current in logged_dates:
             streak += 1
             current -= timedelta(days=1)

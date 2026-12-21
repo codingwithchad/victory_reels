@@ -12,7 +12,7 @@ class PushNotificationPermissionScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: const Color(0xFF003366), // Match background color
         elevation: 0,
-        title: const Text('Rep Battle'),
+        title: const Text('Victory Reels'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () {

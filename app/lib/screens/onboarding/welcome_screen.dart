@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:victoryreelsapp/screens/challenges/browse_challenges_screen.dart';
 import 'package:victoryreelsapp/screens/gym/gym_feed_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class WelcomeScreen extends StatefulWidget {
-  const WelcomeScreen({super.key});
+  /// Switches to the Explore tab (set by MainScreen).
+  final VoidCallback? onExplore;
+
+  const WelcomeScreen({super.key, this.onExplore});
 
   @override
   _WelcomeScreenState createState() => _WelcomeScreenState();
@@ -71,13 +73,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
             // Primary Action - Explore Challenges
             ElevatedButton(
-              onPressed: () {
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(
-                      builder: (context) => const BrowseChallengesScreen()),
-                );
-              },
+              onPressed: widget.onExplore,
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.blue.shade800,
                 padding: const EdgeInsets.symmetric(vertical: 16),
@@ -92,29 +88,6 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Secondary Actions
-            OutlinedButton(
-              onPressed: () {
-                Navigator.pushNamed(context, '/create_challenge_screen');
-              },
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                side: BorderSide(color: Colors.white70, width: 2),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'Create a Challenge',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white70,
                 ),
               ),
             ),

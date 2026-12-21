@@ -73,7 +73,7 @@ class Challenge(models.Model):
         ordering = ['start_date']
 
     def is_active(self):
-        now = timezone.now()
+        now = timezone.localtime()
         return (
             self.start_date <= now.date() <= self.end_date
             and self.start_time <= now.time() <= self.end_time

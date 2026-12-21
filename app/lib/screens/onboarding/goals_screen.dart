@@ -24,7 +24,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Rep Battle'),
+        title: const Text('Victory Reels'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () {

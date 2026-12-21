@@ -19,7 +19,7 @@ def _calculate_streak(user, challenge):
         .values_list('logged_at', flat=True)
     )
     streak = 0
-    current = timezone.now().date()
+    current = timezone.localdate()
     while current in logged_dates:
         streak += 1
         current -= timedelta(days=1)
@@ -65,7 +65,7 @@ class LogRepsView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
         else:
-            log_date = timezone.now().date()
+            log_date = timezone.localdate()
 
         notes = request.data.get('notes', '')
 

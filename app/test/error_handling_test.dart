@@ -210,12 +210,8 @@ void main() {
           reason: 'print() should be removed from profile screen.');
     });
 
-    test('Friends & Sharing shows coming-soon instead of dead TODO', () {
-      expect(src, contains('_showComingSoon'));
-    });
-
-    test('Privacy Settings shows coming-soon instead of dead TODO', () {
-      expect(src, contains('_showComingSoon'));
+    test('has no placeholder "coming soon" entries', () {
+      expect(src.toLowerCase(), isNot(contains('coming soon')));
     });
   });
 

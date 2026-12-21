@@ -65,12 +65,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _showComingSoon(String feature) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$feature — coming soon!')),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
@@ -211,12 +205,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   MaterialPageRoute(builder: (_) => const CoachHomeScreen()),
                 ),
               ),
-            _buildSettingsOption(
-              context,
-              icon: Icons.lock_outline,
-              label: 'Privacy Settings',
-              onTap: () => _showComingSoon('Privacy Settings'),
-            ),
             _buildSettingsOption(
               context,
               icon: Icons.help_outline,

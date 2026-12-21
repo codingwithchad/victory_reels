@@ -21,8 +21,8 @@ class _MainScreenState extends State<MainScreen> {
 
   // The athlete app. Creating and running challenges lives in the coach
   // section (screens/coach/), reached from Profile by coaches only.
-  final List<Widget> _screens = [
-    const WelcomeScreen(),
+  late final List<Widget> _screens = [
+    WelcomeScreen(onExplore: () => _onItemTapped(1)),
     const BrowseChallengesScreen(),
     const MyChallengesScreen(),
     const ProfileScreen(),

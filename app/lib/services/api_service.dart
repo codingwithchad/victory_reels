@@ -38,9 +38,88 @@ class ApiService {
     }
   }
 
-  /// Retrieve the access token securely
+  /// A refresh already under way, shared by every call that needs it.
+  static Future<String>? _refreshing;
+
+  /// When a JWT expires, or null if it can't be read.
+  static DateTime? tokenExpiry(String jwt) {
+    try {
+      final parts = jwt.split('.');
+      if (parts.length != 3) return null;
+      final payload = json.decode(
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      final exp = payload['exp'];
+      if (exp is! num) return null;
+      return DateTime.fromMillisecondsSinceEpoch((exp * 1000).round(),
+          isUtc: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Still valid for at least [margin]?
+  static bool tokenIsFresh(String jwt,
+      {Duration margin = const Duration(minutes: 5), DateTime? now}) {
+    final exp = tokenExpiry(jwt);
+    return exp != null &&
+        exp.isAfter((now ?? DateTime.now()).toUtc().add(margin));
+  }
+
+  /// The access token for the next request. When it has expired (or is
+  /// about to), it is first renewed with the refresh token, so people stay
+  /// signed in between visits instead of logging in every day.
   static Future<String> _getAccessToken() async {
-    return await _storage.read(key: 'access_token') ?? '';
+    final token = await _storage.read(key: 'access_token') ?? '';
+    if (token.isEmpty || tokenIsFresh(token)) return token;
+    return _refreshing ??=
+        _refreshAccessToken(token).whenComplete(() => _refreshing = null);
+  }
+
+  /// Returns the new access token; the old one if the server can't be
+  /// reached (the request then fails as it would have); or '' after clearing
+  /// the session when the server rejects the refresh token.
+  static Future<String> _refreshAccessToken(String current) async {
+    final refresh = await _storage.read(key: 'refresh_token') ?? '';
+    if (refresh.isEmpty) return current;
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/token/refresh/'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({'refresh': refresh}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body) as Map<String, dynamic>;
+        final access = data['access'] as String;
+        await _saveAccessToken(access);
+        // The server rotates refresh tokens: keep the newest.
+        if (data['refresh'] is String) {
+          await _storage.write(key: 'refresh_token', value: data['refresh']);
+        }
+        return access;
+      }
+      if (response.statusCode == 401 || response.statusCode == 400) {
+        await logout();
+        return '';
+      }
+    } catch (_) {
+      // Offline or timed out: keep the session and let the caller's own
+      // request report the problem.
+    }
+    return current;
+  }
+
+  /// Is someone signed in on this phone? Used at launch to skip the login
+  /// screen. Renews the session when it can.
+  static Future<bool> hasSession() async {
+    final token = await _getAccessToken();
+    if (token.isEmpty) return false;
+    if (tokenIsFresh(token, margin: Duration.zero)) return true;
+    // Expired and not renewed (offline): still signed in if the refresh
+    // token is good, so the app opens and shows its own retry screens.
+    final refresh = await _storage.read(key: 'refresh_token') ?? '';
+    return tokenIsFresh(refresh, margin: Duration.zero);
   }
 
   /// Save the access token securely
@@ -62,6 +141,9 @@ class ApiService {
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
       await _saveAccessToken(data['access']);
+      if (data['refresh'] is String) {
+        await _storage.write(key: 'refresh_token', value: data['refresh']);
+      }
       return data;
     } else {
       throw Exception('Login failed: ${response.body}');

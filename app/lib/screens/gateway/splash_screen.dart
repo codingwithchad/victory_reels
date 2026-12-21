@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
+import '../../routes.dart';
+import '../../services/api_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -12,11 +14,26 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Timer(const Duration(seconds: 3), () {
-        Navigator.pushReplacementNamed(context, '/welcome_screen');
-      });
-    });
+    _openApp();
+  }
+
+  /// Straight into the app when someone is already signed in on this phone;
+  /// otherwise the welcome and login screens.
+  Future<void> _openApp() async {
+    bool signedIn = false;
+    try {
+      // Show the splash for at least a second, however fast the check is.
+      final results = await Future.wait([
+        ApiService.hasSession(),
+        Future.delayed(const Duration(seconds: 1)),
+      ]);
+      signedIn = results[0] as bool;
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.pushReplacementNamed(
+      context,
+      signedIn ? AppRoutes.browseChallenges : AppRoutes.welcome,
+    );
   }
 
   @override
@@ -34,7 +51,7 @@ class _SplashScreenState extends State<SplashScreen> {
             ),
             const SizedBox(height: 20),
             const Text(
-              'Rep Battle',
+              'Victory Reels',
               style: TextStyle(
                 fontSize: 30,
                 color: Colors.white,

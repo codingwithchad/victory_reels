@@ -44,7 +44,7 @@ class JoinChallengeView(APIView):
             )
 
         from django.utils import timezone
-        today = timezone.now().date()
+        today = timezone.localdate()
         if challenge.end_date < today:
             return Response(
                 {'detail': 'Challenge has already ended.'},
@@ -169,7 +169,7 @@ class RespondToInviteView(APIView):
             # Reuse join logic: check capacity and end date
             challenge = invite.challenge
             from django.utils import timezone
-            if challenge.end_date < timezone.now().date():
+            if challenge.end_date < timezone.localdate():
                 return Response({'detail': 'Challenge has already ended.'},
                                 status=status.HTTP_400_BAD_REQUEST)
 
