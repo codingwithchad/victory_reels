@@ -67,6 +67,15 @@ for cmd in docker wt.exe; do
   fi
 done
 
+# Docker Desktop links its Linux CLI into WSL only while it runs with WSL integration on.
+# Without that link, bash falls through to the Windows docker.exe, which can't read WSL paths.
+if [[ "$(command -v docker)" == /mnt/* ]]; then
+  echo "error: 'docker' is the Windows CLI ($(command -v docker))." >&2
+  echo "Start Docker Desktop and wait for 'Engine running'. If this persists, turn on" >&2
+  echo "Settings > Resources > WSL integration for '${WSL_DISTRO_NAME:-this distro}', or run 'wsl --shutdown' and reopen." >&2
+  exit 1
+fi
+
 for port in 8000 8001; do
   if ss -ltn | grep -q ":$port\b"; then
     echo "error: port $port is already in use. Is the stack already running?" >&2
