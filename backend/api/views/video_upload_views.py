@@ -6,7 +6,7 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from api.models.challenge import Challenge, VictoryReel
 from api.views.visibility import is_challenge_participant
@@ -28,6 +28,12 @@ class VictoryReelUploadView(generics.CreateAPIView):
         challenge = get_object_or_404(Challenge, id=challenge_id)
         if not is_challenge_participant(self.request.user, challenge):
             raise PermissionDenied('Join the challenge before uploading an attempt.')
+        # A plank hold can't be longer than the recording it was held in.
+        claimed = serializer.validated_data.get('claimed_reps')
+        if (challenge.challenge_type == Challenge.PLANK and claimed is not None
+                and claimed > challenge.attempt_seconds):
+            raise ValidationError({'claimed_reps': (
+                f'A hold in this challenge is at most {challenge.attempt_seconds} seconds.')})
         self.video = serializer.save(user=self.request.user, challenge=challenge)
         self.video.status = VictoryReel.STATUS_PROCESSING
         self.video.save(update_fields=['status'])

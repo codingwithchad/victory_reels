@@ -20,6 +20,9 @@ class LeaderboardScreen extends StatefulWidget {
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
   List<Map<String, dynamic>> _leaderboard = [];
+
+  /// Scores stay hidden until you've posted today (the server's rule).
+  bool _locked = false;
   bool _isLoading = true;
   String? _errorMessage;
 
@@ -42,9 +45,13 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           return {
             'user_id': entry['user_id'],
             'name': entry['username'] ?? 'Unknown',
-            'score': entry['score'] ?? '0 pts',
+            // "42 reps" / "95 sec"; null when locked or nothing scored yet.
+            'score': entry['score'],
+            'rank': entry['rank'],
+            'attempts': entry['attempts'],
           };
         }).toList();
+        _locked = results.any((entry) => entry['locked'] == true);
         _isLoading = false;
       });
     } catch (e) {
@@ -100,17 +107,33 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   : RefreshIndicator(
                       onRefresh: _fetchLeaderboard,
                       child: ListView.builder(
-                        itemCount: _leaderboard.length,
-                        itemBuilder: (context, index) {
+                        itemCount: _leaderboard.length + (_locked ? 1 : 0),
+                        itemBuilder: (context, i) {
+                          if (_locked && i == 0) {
+                            return ListTile(
+                              textColor:
+                                  widget.embedded ? Colors.white70 : null,
+                              iconColor:
+                                  widget.embedded ? Colors.white70 : null,
+                              leading: const Icon(Icons.lock_outline),
+                              title: const Text(
+                                  "Post today's attempt to see the scores."),
+                            );
+                          }
+                          final index = _locked ? i - 1 : i;
                           final entry = _leaderboard[index];
+                          final rank = entry['rank'] as int?;
+                          final attempts = entry['attempts'] as int?;
                           return ListTile(
                             // Embedded tab sits on a black background.
                             textColor:
                                 widget.embedded ? Colors.white : null,
                             leading: CircleAvatar(
-                              backgroundColor: _getRankColor(index),
+                              backgroundColor: rank == null
+                                  ? Colors.blueGrey
+                                  : _getRankColor(rank - 1),
                               child: Text(
-                                '${index + 1}',
+                                rank?.toString() ?? '–',
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.bold,
@@ -118,8 +141,16 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                               ),
                             ),
                             title: Text(entry['name'] ?? ''),
+                            subtitle: attempts == null || attempts == 0
+                                ? null
+                                : Text(
+                                    'Best of $attempts attempt${attempts == 1 ? '' : 's'}',
+                                    style: TextStyle(
+                                        color: widget.embedded
+                                            ? Colors.white54
+                                            : Colors.black54)),
                             trailing: Text(
-                              entry['score'] ?? '',
+                              entry['score'] ?? (_locked ? '' : 'No score yet'),
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 16,

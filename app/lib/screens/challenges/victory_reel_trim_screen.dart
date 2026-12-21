@@ -8,6 +8,22 @@ import 'package:victoryreelsapp/widgets/victory_reel_playback/video_player_widge
 import 'package:victoryreelsapp/screens/challenges/victory_reel_recording_screen.dart';
 import 'package:victoryreelsapp/screens/challenges/victory_reel_feed_screen.dart';
 
+/// What's wrong with the count the athlete typed, or null when it's fine.
+/// Every attempt needs a number: it is the score.
+String? reelCountProblem(String text,
+    {required bool isPlank, required int recordingSeconds}) {
+  final count = int.tryParse(text.trim());
+  if (count == null) {
+    return isPlank
+        ? 'Enter how many seconds you held.'
+        : 'Enter how many reps you did.';
+  }
+  if (isPlank && count > recordingSeconds) {
+    return 'A hold in this challenge is at most $recordingSeconds seconds.';
+  }
+  return null;
+}
+
 class VictoryReelTrimScreen extends StatefulWidget {
   final String videoPath;
   final String challengeId;
@@ -105,6 +121,15 @@ class _VictoryReelTrimScreenState extends State<VictoryReelTrimScreen> {
   }
 
   Future<void> _uploadVideo() async {
+    if (widget.exerciseType != null) {
+      final problem = reelCountProblem(_countController.text,
+          isPlank: _isPlank, recordingSeconds: widget.recordingSeconds);
+      if (problem != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(problem)));
+        return;
+      }
+    }
     setState(() => _isUploading = true);
     try {
       final result = await ApiService.uploadChallengeVideo(
@@ -275,8 +300,9 @@ class _VictoryReelTrimScreenState extends State<VictoryReelTrimScreen> {
                           ? 'Your hold time (seconds)'
                           : 'Your rep count',
                       labelStyle: const TextStyle(color: Colors.grey),
-                      helperText:
-                          'Auto-counted — fix it if we miscounted. Your coach sees the video.',
+                      helperText: widget.detectedCount != null
+                          ? 'Auto-counted — fix it if we miscounted. Your coach sees the video.'
+                          : "We couldn't count this one — enter it yourself. Your coach sees the video.",
                       helperStyle:
                           const TextStyle(color: Colors.grey, fontSize: 11),
                       filled: true,

@@ -338,10 +338,12 @@ class UnprocessedUploadsStayOutOfFeedsTest(APITestCase):
         self.assertTrue(resp.data['results'][0]['is_locked'])
 
     def test_unprocessed_uploads_do_not_score(self):
+        _posted_reel(self.challenge, self.teammate, 'victory_reels/t.mp4', claimed_reps=5)
         _auth(self.client, self.teammate)
         resp = self.client.get(reverse('challenge-leaderboard', args=[self.challenge.id]))
-        scores = {row['username']: row['score'] for row in resp.data}
-        self.assertEqual(scores['athlete3'], '0 pts')
+        rows = {row['username']: row for row in resp.data}
+        self.assertIsNone(rows['athlete3']['best'])
+        self.assertEqual(rows['athlete3']['attempts'], 0)
 
     def test_owner_still_sees_their_uploads_and_status(self):
         _auth(self.client, self.athlete)

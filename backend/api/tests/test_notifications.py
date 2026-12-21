@@ -71,7 +71,8 @@ class RegisterDeviceTest(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 
     def test_registering_same_token_twice_upserts(self):
-        self.client.post(self.url, {'token': 'same-token', 'platform': 'android'})
+        first = self.client.post(self.url, {'token': 'same-token', 'platform': 'android'})
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED, first.data)
         # Register again (e.g. token reassigned to different user)
         other = User.objects.create_user(username='bob', password='pass')
         _auth(self.client, other)

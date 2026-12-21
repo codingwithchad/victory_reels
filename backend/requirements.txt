@@ -13,3 +13,5 @@ celery[redis]>=5.3,<6.0  # [redis] pulls in what the Redis broker transport need
 django-storages[boto3]>=1.14.5,<2.0
 firebase-admin>=6.0,<8.0
 sentry-sdk[django]>=1.40,<3.0
+# Tests only: lets `manage.py test --parallel` show the real traceback of a failure.
+tblib>=3.0,<4.0

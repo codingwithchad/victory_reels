@@ -20,7 +20,7 @@
 # drops off the list.
 
 from django.db.models import Count, F, Q, Window
-from django.db.models.functions import Coalesce, RowNumber
+from django.db.models.functions import RowNumber
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, serializers, status
@@ -40,6 +40,7 @@ from api.coaching import (
 )
 from api.models.challenge import Challenge, ChallengeDemo, ChallengeParticipant, VictoryReel
 from api.models.gym import GymMembership
+from api.scoring import STANDING_COUNT
 from api.serializers.challenge_serializers import (
     ChallengeDemoSerializer,
     CoachChallengeSerializer,
@@ -76,9 +77,6 @@ MISMATCH_Q = Q(claimed_reps__isnull=False) & (
     Q(detected_reps__isnull=True) | ~Q(claimed_reps=F('detected_reps'))
 )
 
-# The count that stands: the coach's ruling, else the athlete's claim, else
-# the auto count.
-STANDING_COUNT = Coalesce('verified_reps', 'claimed_reps', 'detected_reps')
 
 
 def top_attempt_ids(challenges, limit=TOP_ATHLETES_TO_REVIEW):

@@ -16,8 +16,10 @@ from api.serializers.challenge_serializers import (
     AccomplishmentSerializer,
 )
 from api.models.friendship import Friendship
+from api import scoring
 from api.views.visibility import (
     discoverable_challenges_q,
+    has_posted_today,
     is_challenge_coach,
     is_challenge_participant,
     user_can_discover_challenge,
@@ -149,6 +151,8 @@ class AccomplishmentView(generics.ListCreateAPIView):
 
 
 class ChallengeLeaderboardView(APIView):
+    """GET /api/challenges/<id>/leaderboard/ — participants ranked by their
+    best attempt (reps, or seconds held for plank). Rules in api/scoring.py."""
     permission_classes = [IsAuthenticated]
 
     def get(self, request, challenge_id):
@@ -156,22 +160,9 @@ class ChallengeLeaderboardView(APIView):
         if challenge is None or not user_can_view_challenge_content(request.user, challenge):
             raise NotFound("Challenge not found.")
 
-        participants = ChallengeParticipant.objects.filter(
-            challenge_id=challenge_id
-        ).select_related('user')
-
-        leaderboard = []
-        for p in participants:
-            # Score based on VictoryReels count (100 pts per reel)
-            score = VictoryReel.objects.posted().filter(
-                challenge_id=challenge_id, user=p.user
-            ).count() * 100
-            leaderboard.append({
-                'user_id': str(p.user.id),
-                'username': p.user.username,
-                'score': f'{score} pts'
-            })
-
-        # Sort by score descending
-        leaderboard.sort(key=lambda x: int(x['score'].split()[0]), reverse=True)
-        return Response(leaderboard)
+        # Scores are challenge content: like the reels they come from, they
+        # stay hidden until you've posted today (the challenge's coaches
+        # always see them). See api/views/visibility.py.
+        if is_challenge_coach(request.user, challenge) or has_posted_today(request.user, challenge.id):
+            return Response(scoring.leaderboard(challenge))
+        return Response(scoring.locked_leaderboard(challenge))
