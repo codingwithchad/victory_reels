@@ -50,7 +50,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             ],
           ),
           Positioned(
-            bottom: 30,
+            // Above the phone's navigation bar.
+            bottom: 30 + MediaQuery.of(context).padding.bottom,
             left: 0,
             right: 0,
             child: Row(

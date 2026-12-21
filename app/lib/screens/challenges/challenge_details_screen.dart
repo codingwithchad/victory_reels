@@ -6,6 +6,11 @@ import 'package:victoryreelsapp/screens/challenges/victory_reel_feed_screen.dart
 import 'package:victoryreelsapp/services/depth_standard.dart';
 import 'package:victoryreelsapp/widgets/challenge/demo_video.dart';
 
+/// The older type-in rep log (with its own streak and total) is hidden: a
+/// challenge's score comes from posted attempts, and two totals that disagree
+/// are confusing. The API behind it is unchanged.
+const bool _showManualRepLog = false;
+
 class ChallengeDetailsScreen extends StatefulWidget {
   final String challengeId;
   final String challengeTitle;
@@ -191,17 +196,11 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
     }
 
     final details = challengeDetails!;
-    final imageUrl = details['image']?.toString() ??
-        'https://via.placeholder.com/600x300?text=No+Image';
+    final imageUrl = details['image']?.toString();
     final participantsCount = details['participants_count'] ?? 0;
     final challengeType = details['challenge_type']?.toString() ?? 'N/A';
-    final repsRequired = details['reps_required'] ?? 'N/A';
-    final dailyReps = details['daily_reps_required'] ?? 'N/A';
-    final scoringType = details['scoring_type']?.toString() ?? 'N/A';
     final startDate = details['start_date']?.toString() ?? 'N/A';
     final endDate = details['end_date']?.toString() ?? 'N/A';
-    final startTime = details['start_time']?.toString() ?? 'N/A';
-    final endTime = details['end_time']?.toString() ?? 'N/A';
     final duration = details['duration'] ?? 'N/A';
     final difficulty = details['difficulty']?.toString() ?? 'N/A';
     final maxParticipants = details['max_participants'] ?? 0;
@@ -216,22 +215,34 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
         centerTitle: true,
       ),
       body: ListView(
-        padding: EdgeInsets.zero,
+        // Keep the last button clear of the phone's navigation bar.
+        padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).padding.bottom + 16),
         children: [
           // Image
           SizedBox(
             height: 220,
             width: double.infinity,
-            child: Image.network(
-              imageUrl,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(
-                color: Colors.grey.shade400,
-                child: const Center(
-                  child: Icon(Icons.broken_image, size: 60),
-                ),
-              ),
-            ),
+            // No picture set: a plain banner, drawn here (nothing fetched
+            // from another site).
+            child: imageUrl == null
+                ? Container(
+                    color: Colors.blue.shade800,
+                    child: const Center(
+                      child: Icon(Icons.fitness_center,
+                          size: 72, color: Colors.white70),
+                    ),
+                  )
+                : Image.network(
+                    imageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      color: Colors.grey.shade400,
+                      child: const Center(
+                        child: Icon(Icons.broken_image, size: 60),
+                      ),
+                    ),
+                  ),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -254,12 +265,13 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
                       style: const TextStyle(color: Colors.grey)),
                 const SizedBox(height: 20),
                 _detailsRow('Challenge Type', challengeType),
-                _detailsRow('Reps per movement', repsRequired.toString()),
-                _detailsRow('Daily Reps', dailyReps.toString()),
-                _detailsRow('Scoring Type', scoringType),
+                _detailsRow(
+                    'Score',
+                    challengeType == 'Plank'
+                        ? 'Longest hold, in seconds'
+                        : 'Most reps in one attempt'),
                 _detailsRow('Start Date', startDate),
                 _detailsRow('End Date', endDate),
-                _detailsRow('Active Time', '$startTime - $endTime'),
                 _detailsRow('Duration', '$duration days'),
                 _detailsRow('Attempt Length',
                     '${details['attempt_seconds'] ?? 20} seconds'),
@@ -272,7 +284,7 @@ class _ChallengeDetailsScreenState extends State<ChallengeDetailsScreen> {
 
 
                 // ── Rep logging (participants only) ──────────────────────
-                if (isParticipant) ...[
+                if (isParticipant && _showManualRepLog) ...[
                   const SizedBox(height: 28),
                   const Divider(),
                   const SizedBox(height: 12),

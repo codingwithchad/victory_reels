@@ -17,7 +17,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELF="$ROOT/scripts/dev-up.sh"
 COMPOSE=(docker compose -f "$ROOT/docker-compose.dev.yml")
-DEV_ENV=(DJANGO_DEBUG=True SECRET_KEY=dev-only-secret)
+# The challenge day turns over at midnight Pacific (the test group is around Seattle).
+DEV_ENV=(DJANGO_DEBUG=True SECRET_KEY=dev-only-secret DJANGO_TIME_ZONE=America/Los_Angeles)
 
 # Run one service in the current terminal, then leave an interactive shell behind.
 run_service() {

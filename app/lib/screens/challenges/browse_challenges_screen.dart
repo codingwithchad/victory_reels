@@ -17,7 +17,8 @@ class BrowseChallengesScreen extends StatefulWidget {
 }
 
 class _BrowseChallengesScreenState extends State<BrowseChallengesScreen> {
-  String selectedCategory = 'All';
+  // Opens on the member's own gym: that's where their challenges are.
+  String selectedCategory = 'My Gym';
   bool isLoading = true;
   bool isLoadingMore = false;
   String? errorMessage;
@@ -123,7 +124,7 @@ class _BrowseChallengesScreenState extends State<BrowseChallengesScreen> {
             const SizedBox(height: 16),
             SegmentedControl(
               // 'Friends' hidden — the gym is the social boundary.
-              options: const ['All', 'My Gym', 'Charity'],
+              options: const ['My Gym', 'All'],
               selectedOption: selectedCategory,
               onSelectionChanged: (selected) {
                 setState(() => selectedCategory = selected);

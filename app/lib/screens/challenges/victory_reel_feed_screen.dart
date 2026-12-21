@@ -71,6 +71,8 @@ class _VictoryReelFeedScreenState extends State<VictoryReelFeedScreen> {
           bottom: const TabBar(
             indicatorColor: Colors.amber,
             labelColor: Colors.amber,
+            // Room for "Leaderboard" on narrow phones.
+            labelPadding: EdgeInsets.symmetric(horizontal: 4),
             tabs: [
               Tab(icon: Icon(Icons.video_collection), text: 'Reels'),
               Tab(icon: Icon(Icons.leaderboard), text: 'Leaderboard'),
